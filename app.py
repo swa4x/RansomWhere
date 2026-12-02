@@ -1,0 +1,124 @@
+"""
+app.py — 통합 진입점:  input → 판정(M2) → 추출(M3) → output + 리포트
+
+input 폴더에 피해 문서를 넣고 실행하면, 문서마다 output/<이름>/ 에 결과가 나온다.
+
+    report.txt      판정표와 추출 결과
+    _text.txt       본문 텍스트 (얻었을 때)
+    _preview.txt    미리보기 텍스트 (얻었을 때)
+    그 밖의 파일    건진 엔트리. 앞부분만 건진 것은 .partial
+
+전체 요약은 output/summary.csv 에 쓴다.
+
+실행:
+    python app.py                 input 폴더 전체
+    python app.py <피해 문서>      지정한 파일만
+"""
+import csv
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+for folder in ("common", "m2_detector", "m3_recovery"):
+    sys.path.insert(0, str(ROOT / "modules" / folder))
+from extractor import extract, save        # noqa: E402
+
+INPUT_DIR = ROOT / "input"
+OUTPUT_DIR = ROOT / "output"
+
+
+def build_report(path, result):
+    """한 문서의 리포트 (줄 목록)"""
+    judged = result["judged"]
+    info = judged["footer"]
+    lines = [f"파일: {path.name}"]
+    lines.append(f"원본 크기 {info['original_size']:,} B, 간격 I={info['interval']} (표 값 {info['table_interval']}), "
+                 f"암호화 구간 {len(info['ranges'])}개")
+    if info["interval"] != info["table_interval"]:
+        lines.append("주의: 푸터의 간격이 표 값과 다름 (변종일 수 있음)")
+    lines.append("")
+    lines.append("[판정]  " + ", ".join(f"{state} {count}" for state, count in judged["counts"].items()))
+    lines.append(f"  {'상태':<5} {'CRC':<4} {'헤더 위치':>10} {'압축 크기':>10} {'안전 길이':>10}  이름")
+    for e in judged["entries"]:
+        crc = {True: "일치", False: "불일치", None: "-"}[e["crc_ok"]]
+        lines.append(f"  {e['state']:<5} {crc:<4} {e['header_offset']:>12,} {e['compressed_size']:>12,} "
+                     f"{e['safe_length']:>12,}  {e['name']}")
+    lines.append("")
+    lines.append("[추출]")
+    for item in result["items"]:
+        lines.append(f"  [{item['status']:<8}] {len(item['payload']):>11,} / {item['original_size']:>11,} B  {item['name']}")
+    chars = sum(len(p) for p in result["text"])
+    verified = sum(len(p) for p in result["verified_text"])
+    lines.append("")
+    lines.append(f"본문: 문단 {len(result['text'])}개, {chars:,}자 (그중 온전한 section 에서 {verified:,}자)")
+    lines.append(f"미리보기 텍스트: {format(len(result['preview']), ',') + '자' if result['preview'] else '없음'}")
+    for image in result["images"]:
+        lines.append(f"이미지: {image['name']} [{image['status']}] {image['kind']} {image['size']:,} B")
+    return lines
+
+
+def process(path):
+    """문서 하나 처리 → 요약 행(dict)"""
+    started = time.perf_counter()
+    result = extract(path.read_bytes())
+    judged = result["judged"]
+    row = {"file": path.name, "infected": judged["infected"], "interval": "", "entries_found": len(judged["entries"]),
+           "정상": 0, "부분손상": 0, "암호화": 0, "판정불가": 0,
+           "text_chars": 0, "verified_text_chars": 0, "preview_chars": 0,
+           "images_complete": 0, "images_partial": 0, "seconds": 0}
+    if not judged["infected"]:
+        print(f"{path.name}: Medusa 푸터 없음 → 감염된 파일이 아닌 것으로 보고 건너뜀")
+        return row
+
+    out_dir = OUTPUT_DIR / path.stem
+    save(result, out_dir)
+    lines = build_report(path, result)
+    (out_dir / "report.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    row.update(judged["counts"])
+    row.update({
+        "interval": judged["footer"]["interval"],
+        "text_chars": sum(len(p) for p in result["text"]),
+        "verified_text_chars": sum(len(p) for p in result["verified_text"]),
+        "preview_chars": len(result["preview"] or ""),
+        "images_complete": sum(1 for i in result["images"] if i["status"] == "complete"),
+        "images_partial": sum(1 for i in result["images"] if i["status"] == "partial"),
+        "seconds": round(time.perf_counter() - started, 3),
+    })
+    print(f"{path.name}: I={row['interval']}, 정상 {row['정상']} / 부분손상 {row['부분손상']}, "
+          f"본문 {row['text_chars']:,}자, 미리보기 {row['preview_chars']:,}자 → {out_dir}")
+    return row
+
+
+def main():
+    if len(sys.argv) > 1:
+        files = [Path(arg) for arg in sys.argv[1:]]
+    else:
+        files = sorted(p for p in INPUT_DIR.glob("*") if p.is_file() and not p.name.startswith("."))
+    if not files:
+        print(f"처리할 파일이 없습니다. 피해 문서를 여기에 넣으세요: {INPUT_DIR}")
+        return 1
+
+    OUTPUT_DIR.mkdir(exist_ok=True)
+    rows = []
+    for path in files:
+        if not path.is_file():
+            print(f"{path}: 파일을 찾을 수 없음")
+            continue
+        try:
+            rows.append(process(path))
+        except Exception as error:               # 한 문서가 실패해도 나머지는 계속
+            print(f"{path.name}: 처리 실패 ({type(error).__name__}: {error})")
+    if rows:
+        summary = OUTPUT_DIR / "summary.csv"
+        with summary.open("w", newline="", encoding="utf-8-sig") as handle:
+            writer = csv.DictWriter(handle, fieldnames=list(rows[0].keys()))
+            writer.writeheader()
+            writer.writerows(rows)
+        print(f"문서 {len(rows)}개 처리 → {summary}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

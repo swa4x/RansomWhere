@@ -1,0 +1,6 @@
+dataset/
+results/
+output/
+__pycache__/
+input/
+.vscode/
