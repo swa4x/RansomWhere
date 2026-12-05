@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HWPX : Recovery</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Abril+Fatface&display=swap" rel="stylesheet">
+<link href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/static/pretendard.min.css" rel="stylesheet">
+<style>
+:root{
+  --bg:#0d0d0d; --panel:#141414; --card:#1b1b1b; --card-2:#222;
+  --line:#2a2a2a; --line-2:#3a3a3a;
+  --text:#f3f3f3; --sub:#a3a3a3; --muted:#6f6f6f;
+  --lime:#9dff57; --lime-dim:rgba(157,255,87,.12); --on-lime:#0d1a04;
+  --red:#ff7a6b; --red-dim:rgba(255,122,107,.12);
+  --display:'Abril Fatface',Georgia,serif;
+  --sans:'Pretendard',-apple-system,'Malgun Gothic','Apple SD Gothic Neo',sans-serif;
+  --mono:ui-monospace,'SF Mono','Cascadia Mono',Consolas,'D2Coding',monospace;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--text);font-family:var(--sans);font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--lime);outline-offset:2px}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+
+.app{display:grid;grid-template-rows:auto 1fr;height:100%;min-height:560px}
+
+/* top bar */
+.top{display:flex;align-items:center;gap:16px;padding:12px 20px;border-bottom:1px solid var(--line);background:var(--panel)}
+.brand{font-family:var(--display);font-size:20px;letter-spacing:.01em;white-space:nowrap}
+.brand b{color:var(--lime);font-weight:400}
+.brand small{font-family:var(--sans);font-size:11px;color:var(--muted);letter-spacing:.18em;margin-left:12px;text-transform:uppercase}
+.top .grow{flex:1}
+.picked{font-size:13px;color:var(--sub);white-space:nowrap}
+.btn{border:1px solid var(--line-2);background:transparent;border-radius:999px;padding:8px 16px;font-size:13px;font-weight:600;white-space:nowrap;transition:background .15s,border-color .15s}
+.btn:hover{background:var(--card-2);border-color:#555}
+.btn.primary{background:var(--lime);border-color:var(--lime);color:var(--on-lime)}
+.btn.primary:hover{background:#b4ff7d;border-color:#b4ff7d}
+.btn.small{padding:5px 12px;font-size:12px}
+
+/* shell */
+.shell{display:grid;grid-template-columns:320px minmax(0,1fr);min-height:0}
+
+/* file list */
+.files{display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--line);background:var(--panel)}
+.files-head{padding:16px 16px 12px;border-bottom:1px solid var(--line)}
+.eyebrow{font-family:var(--display);font-size:13px;color:var(--muted);letter-spacing:.02em}
+.files-head h2{margin:0 0 12px;font-size:16px;font-weight:700}
+.search{width:100%;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 12px;font-size:13px}
+.search::placeholder{color:var(--muted)}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.chip{border:1px solid var(--line);background:transparent;color:var(--sub);border-radius:999px;padding:3px 10px;font-size:12px}
+.chip:hover{border-color:var(--line-2);color:var(--text)}
+.chip[aria-pressed="true"]{background:var(--text);border-color:var(--text);color:#111;font-weight:600}
+.list{list-style:none;margin:0;padding:6px;overflow:auto;flex:1;min-height:0}
+.item{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:transparent;border:1px solid transparent;border-radius:8px;padding:8px 10px}
+.item:hover{background:var(--card)}
+.item[aria-current="true"]{background:var(--card);border-color:var(--line-2)}
+.item .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
+.item .no{font-family:var(--mono);font-size:11px;color:var(--muted);width:26px}
+.list-empty{padding:28px 16px;color:var(--muted);font-size:13px;text-align:center}
+
+/* status badges, same vocabulary as the deck */
+.badge{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:2px 10px;font-size:11px;font-weight:700;white-space:nowrap;border:1px solid transparent}
+.badge.done{background:var(--lime);color:var(--on-lime)}
+.badge.running{background:#fff;color:#111}
+.badge.queued,.badge.ready{border-color:var(--line-2);color:var(--sub)}
+.badge.failed{background:var(--red-dim);border-color:rgba(255,122,107,.4);color:var(--red)}
+.badge.running::before{content:"";width:6px;height:6px;border-radius:50%;background:#111;animation:blink 1s infinite}
+@keyframes blink{50%{opacity:.25}}
+
+/* main */
+.main{display:flex;flex-direction:column;min-width:0;min-height:0;overflow:auto;padding:20px;gap:16px}
+.summary{display:grid;grid-template-columns:auto minmax(0,1fr);gap:20px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px}
+.gauge{position:relative;width:124px;height:124px}
+.gauge svg{width:100%;height:100%;transform:rotate(-90deg)}
+.gauge .track{stroke:#2c2c2c}
+.gauge .fill{stroke:var(--lime);transition:stroke-dashoffset .4s ease}
+.gauge .num{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.gauge .num strong{font-size:34px;font-weight:800;line-height:1;color:var(--lime)}
+.gauge .num span{font-size:12px;color:var(--sub);margin-top:4px}
+.banner{display:flex;align-items:center;gap:10px;border:1px solid var(--line-2);border-radius:10px;padding:10px 14px;font-size:13px;color:var(--sub)}
+.banner i{width:8px;height:8px;border-radius:50%;background:var(--muted);flex:none}
+.banner.live{border-color:rgba(157,255,87,.45);color:var(--text)}
+.banner.live i{background:var(--lime);animation:blink 1s infinite}
+.banner.ok{border-color:rgba(157,255,87,.45);color:var(--text)}
+.banner.ok i{background:var(--lime)}
+.banner.err{border-color:rgba(255,122,107,.5);color:var(--red)}
+.banner.err i{background:var(--red)}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:12px}
+.stat{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.stat dt{font-size:11px;color:var(--lime);font-weight:700;margin-bottom:2px}
+.stat dd{margin:0;font-size:22px;font-weight:800;font-variant-numeric:tabular-nums}
+.stat.fail dt{color:var(--red)}
+
+/* detail */
+.detail{display:flex;flex-direction:column;min-height:320px;flex:1;background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.detail-head{display:flex;align-items:center;gap:12px;padding:16px 20px 12px;flex-wrap:wrap}
+.detail-head .ix{width:34px;height:34px;border-radius:50%;background:var(--lime);color:var(--on-lime);display:flex;align-items:center;justify-content:center;font-family:var(--display);font-size:13px;flex:none}
+.detail-head h3{margin:0;font-size:16px;font-weight:700;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.tabs{display:flex;gap:4px;padding:0 20px;border-bottom:1px solid var(--line)}
+.tab{background:transparent;border:0;border-bottom:2px solid transparent;padding:10px 14px;font-size:12px;font-weight:700;letter-spacing:.08em;color:var(--muted);text-transform:uppercase;margin-bottom:-1px}
+.tab:hover{color:var(--text)}
+.tab[aria-selected="true"]{color:var(--lime);border-bottom-color:var(--lime)}
+.tab em{font-style:normal;font-weight:500;letter-spacing:0;color:var(--muted);margin-left:6px;font-size:11px}
+.panel{position:relative;flex:1;min-height:0;display:flex;flex-direction:column}
+.panel-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 20px 0;font-size:12px;color:var(--muted)}
+.out{flex:1;margin:10px 20px 20px;padding:14px 16px;background:#101010;border:1px solid var(--line);border-radius:10px;font-family:var(--mono);font-size:13px;line-height:1.65;white-space:pre-wrap;word-break:break-word;overflow:auto;min-height:160px;color:#dcdcdc}
+.out.err{border-color:rgba(255,122,107,.4);color:var(--red)}
+.note{flex:1;display:flex;align-items:center;justify-content:center;text-align:center;color:var(--muted);padding:40px 20px;font-size:13px}
+
+/* empty / dropzone */
+.hero{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;border:1px dashed var(--line-2);border-radius:14px;padding:48px 24px;gap:6px;transition:border-color .15s,background .15s}
+.hero.over{border-color:var(--lime);background:var(--lime-dim)}
+.hero h1{font-family:var(--display);font-weight:400;font-size:clamp(34px,6vw,54px);margin:0;line-height:1.1}
+.hero h1 b{color:var(--lime);font-weight:400}
+.hero p.lead{color:var(--lime);font-weight:700;margin:6px 0 22px}
+.hero p.help{color:var(--sub);margin:0 0 20px;max-width:420px}
+.hero .row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+
+[hidden]{display:none!important}
+@media (max-width:860px){
+  .app{height:auto}
+  .shell{grid-template-columns:1fr}
+  .files{border-right:0;border-bottom:1px solid var(--line);max-height:300px}
+  .summary{grid-template-columns:1fr;justify-items:center}
+  .summary>div:last-child{width:100%}
+  .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .brand small{display:none}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <header class="top">
+    <div class="brand">HWPX <b>:</b> Recovery<small>RansomWhere</small></div>
+    <div class="grow"></div>
+    <span class="picked" id="picked"></span>
+    <input type="file" id="files" class="sr-only" multiple accept=".hwpx">
+    <label for="files" class="btn" id="pickBtn">파일 선택</label>
+    <button class="btn primary" id="run">복구</button>
+  </header>
+
+  <div class="shell">
+
+    <aside class="files" aria-label="파일 목록">
+      <div class="files-head">
+        <div class="eyebrow">Files</div>
+        <h2>파일 목록</h2>
+        <input class="search" id="search" type="search" placeholder="보고서.hwpx" aria-label="파일 이름 검색">
+        <div class="chips" id="chips" role="group" aria-label="상태 필터"></div>
+      </div>
+      <ul class="list" id="list"></ul>
+    </aside>
+
+    <main class="main">
+
+      <section class="hero" id="hero">
+        <h1>HWPX <b>:</b> Recovery</h1>
+        <p class="lead">Medusa 랜섬웨어 피해 HWPX 문서 부분 복구 PoC</p>
+        <p class="help">손상된 HWPX 파일을 여기에 끌어다 놓거나 선택하세요. 여러 개를 한 번에 올릴 수 있습니다.</p>
+        <div class="row">
+          <label for="files" class="btn primary">파일 선택</label>
+          <button class="btn" id="demo">데모 데이터로 미리보기</button>
+        </div>
+      </section>
+
+      <section class="summary" id="summary" hidden>
+        <div class="gauge" role="img" aria-label="진행률" id="gaugeBox">
+          <svg viewBox="0 0 120 120"><circle class="track" cx="60" cy="60" r="52" fill="none" stroke-width="9"/><circle class="fill" id="gauge" cx="60" cy="60" r="52" fill="none" stroke-width="9" stroke-linecap="round" stroke-dasharray="326.73" stroke-dashoffset="326.73"/></svg>
+          <div class="num"><strong id="gDone">0</strong><span id="gTotal">/ 0</span></div>
+        </div>
+        <div>
+          <div class="banner" id="banner" role="status"><i></i><span id="bannerText"></span></div>
+          <dl class="stats">
+            <div class="stat"><dt>전체</dt><dd id="sTotal">0</dd></div>
+            <div class="stat"><dt>완료</dt><dd id="sDone">0</dd></div>
+            <div class="stat fail"><dt>실패</dt><dd id="sFail">0</dd></div>
+            <div class="stat"><dt>남은 파일</dt><dd id="sLeft">0</dd></div>
+          </dl>
+        </div>
+      </section>
+
+      <section class="detail" id="detail" hidden>
+        <div class="detail-head">
+          <div class="ix" id="dIx">01</div>
+          <h3 id="dName"></h3>
+          <span class="badge" id="dBadge"></span>
+        </div>
+        <div class="tabs" role="tablist" aria-label="복구 결과">
+          <button class="tab" role="tab" data-tab="report" aria-selected="true">Report</button>
+          <button class="tab" role="tab" data-tab="preview" aria-selected="false">Preview</button>
+          <button class="tab" role="tab" data-tab="text" aria-selected="false">Text</button>
+        </div>
+        <div class="panel" role="tabpanel">
+          <div class="panel-bar" id="bar"><span id="barInfo"></span><button class="btn small" id="copy">복사</button></div>
+          <pre class="out" id="out" tabindex="0"></pre>
+          <div class="note" id="note"></div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const LABEL = { ready:'선택됨', queued:'대기', running:'진행 중', done:'완료', failed:'실패' };
+const TAB_FILE = { report:'report.txt', preview:'_preview.txt', text:'__text.txt' };
+const FILTERS = [['all','전체'],['done','완료'],['failed','실패'],['pending','진행·대기']];
+const C = 326.73;
+
+const state = {
+  picked: [],        // File objects chosen but not yet uploaded
+  files: [],         // [{name, status}]
+  jobId: null, api: null, running: false,
+  selected: -1, tab: 'report', filter: 'all', query: '',
+  cache: new Map(),  // index -> result
+  loadToken: 0, error: ''
+};
+
+/* ---------- API: real server ---------- */
+const realApi = {
+  interval: 1000,
+  async create(files) {
+    const fd = new FormData();
+    for (const f of files) fd.append('files', f);
+    const r = await fetch('api/jobs', { method: 'POST', body: fd });
+    if (!r.ok) throw new Error('업로드하지 못했습니다 (' + r.status + '). 서버가 켜져 있는지 확인하세요.');
+    return r.json();
+  },
+  async status(id) {
+    const r = await fetch('api/jobs/' + id);
+    if (!r.ok) throw new Error('진행 상황을 가져오지 못했습니다 (' + r.status + ').');
+    return r.json();
+  },
+  async result(id, i) {
+    const r = await fetch('api/jobs/' + id + '/files/' + i);
+    if (!r.ok) throw new Error('결과를 가져오지 못했습니다 (' + r.status + ').');
+    return r.json();
+  }
+};
+
+/* ---------- API: demo (no server needed) ---------- */
+function makeDemoApi() {
+  const base = ['계약서','회의록','보고서_최종','공문','견적서','기획안','사업계획서','논문_초안','이력서','안내문'];
+  const names = Array.from({ length: 100 }, (_, i) => base[i % base.length] + '_' + String(i + 1).padStart(3, '0') + '.hwpx');
+  const failed = i => i % 13 === 7;
+  let t0 = 0;
+  const doneCount = () => Math.min(names.length, Math.floor((Date.now() - t0) / 140));
+  return {
+    interval: 300, names,
+    async create() { t0 = Date.now(); return { job_id: 'demo', total: names.length }; },
+    async status() {
+      const d = doneCount();
+      return { done: d, total: names.length, files: names.map((name, i) => ({
+        name, status: i < d ? (failed(i) ? 'failed' : 'done') : i === d ? 'running' : 'queued' })) };
+    },
+    async result(_, i) {
+      if (failed(i)) return { name: names[i], status: 'failed', error: '[데모] 로컬 파일 헤더를 찾을 수 없어 엔트리를 식별하지 못했습니다.' };
+      return { name: names[i], status: 'done',
+        report: '[데모 예시 — 실제 report.txt 내용이 여기에 표시됩니다]\n\n[1/4] 암호화 구간 계산 (푸터 분석)\n[2/4] 엔트리 식별 (로컬 파일 헤더 탐색)\n[3/4] 상태 판정\n      mimetype              → 식별 불가\n      Contents/header.xml   → 부분 손상\n      Contents/section0.xml → 정상\n      BinData/image1.png    → 부분 손상\n[4/4] 추출 완료, 결과 리포트 저장\n      정상 엔트리 비율: 1/4',
+        preview: '[데모 예시 — 실제 _preview.txt 내용이 여기에 표시됩니다]\n\n' + names[i].replace('.hwpx', '') + '\n1. 개요\n2. 추진 배경\n3. 세부 내용 …',
+        text: '[데모 예시 — 실제 __text.txt 내용이 여기에 표시됩니다]\n\n복구된 본문 텍스트가 이 영역에 줄바꿈된 상태로 표시됩니다. 긴 문서도 화면 밖으로 나가지 않고 이 상자 안에서 스크롤됩니다.\n\n' + '가나다라마바사 아자차카타파하. '.repeat(30) };
+    }
+  };
+}
+
+/* ---------- rendering ---------- */
+function counts() {
+  const c = { total: state.files.length, done: 0, failed: 0 };
+  for (const f of state.files) { if (f.status === 'done') c.done++; else if (f.status === 'failed') c.failed++; }
+  c.finished = c.done + c.failed; c.left = c.total - c.finished;
+  return c;
+}
+
+function matches(f) {
+  if (state.query && !f.name.toLowerCase().includes(state.query)) return false;
+  if (state.filter === 'all') return true;
+  if (state.filter === 'pending') return f.status !== 'done' && f.status !== 'failed';
+  return f.status === state.filter;
+}
+
+function renderChips() {
+  const c = counts();
+  const n = { all: c.total, done: c.done, failed: c.failed, pending: c.left };
+  $('chips').replaceChildren(...FILTERS.map(([key, label]) => {
+    const b = document.createElement('button');
+    b.className = 'chip'; b.type = 'button';
+    b.setAttribute('aria-pressed', String(state.filter === key));
+    b.textContent = label + ' ' + n[key];
+    b.onclick = () => { state.filter = key; renderChips(); renderList(); };
+    return b;
+  }));
+}
+
+function renderList() {
+  const rows = [];
+  state.files.forEach((f, i) => {
+    if (!matches(f)) return;
+    const li = document.createElement('li');
+    const b = document.createElement('button');
+    b.className = 'item'; b.type = 'button';
+    if (i === state.selected) b.setAttribute('aria-current', 'true');
+    const no = document.createElement('span'); no.className = 'no'; no.textContent = String(i + 1).padStart(3, '0');
+    const name = document.createElement('span'); name.className = 'name'; name.textContent = f.name; name.title = f.name;
+    const badge = document.createElement('span'); badge.className = 'badge ' + f.status; badge.textContent = LABEL[f.status] || f.status;
+    b.append(no, name, badge);
+    b.onclick = () => select(i);
+    li.append(b); rows.push(li);
+  });
+  if (!rows.length) {
+    const li = document.createElement('li'); li.className = 'list-empty';
+    li.textContent = state.files.length ? '조건에 맞는 파일이 없습니다.' : '아직 선택한 파일이 없습니다.';
+    rows.push(li);
+  }
+  $('list').replaceChildren(...rows);
+}
+
+function renderSummary() {
+  const has = state.files.length > 0;
+  $('hero').hidden = has; $('summary').hidden = !has; $('detail').hidden = !has;
+  if (!has) return;
+  const c = counts();
+  $('gauge').style.strokeDashoffset = String(C * (1 - (c.total ? c.finished / c.total : 0)));
+  $('gDone').textContent = c.finished; $('gTotal').textContent = '/ ' + c.total;
+  $('gaugeBox').setAttribute('aria-label', '전체 ' + c.total + '개 중 ' + c.finished + '개 처리');
+  $('sTotal').textContent = c.total; $('sDone').textContent = c.done; $('sFail').textContent = c.failed; $('sLeft').textContent = c.left;
+  const banner = $('banner'); let cls = '', msg;
+  if (state.error) { cls = 'err'; msg = state.error; }
+  else if (state.running) { cls = 'live'; msg = '복구 중입니다. 끝난 파일부터 결과를 볼 수 있습니다.'; }
+  else if (state.jobId) { cls = 'ok'; msg = '복구가 끝났습니다. 완료 ' + c.done + '개, 실패 ' + c.failed + '개.'; }
+  else msg = c.total + '개 파일을 선택했습니다. 복구를 눌러 시작하세요.';
+  banner.className = 'banner ' + cls; $('bannerText').textContent = msg;
+}
+
+function showNote(msg) { $('out').hidden = true; $('bar').hidden = true; $('note').hidden = false; $('note').textContent = msg; }
+function showOut(text, isErr, info) {
+  $('note').hidden = true; $('out').hidden = false; $('bar').hidden = false;
+  $('out').className = 'out' + (isErr ? ' err' : ''); $('out').textContent = text; $('out').scrollTop = 0;
+  $('barInfo').textContent = info;
+}
+
+async function renderDetail() {
+  const i = state.selected, f = state.files[i];
+  if (!f) return;
+  $('dIx').textContent = String(i + 1).padStart(2, '0');
+  $('dName').textContent = f.name; $('dName').title = f.name;
+  $('dBadge').className = 'badge ' + f.status; $('dBadge').textContent = LABEL[f.status] || f.status;
+  document.querySelectorAll('.tab').forEach(t => t.setAttribute('aria-selected', String(t.dataset.tab === state.tab)));
+
+  if (f.status === 'ready')   return showNote('복구를 시작하면 결과가 여기에 표시됩니다.');
+  if (f.status === 'queued')  return showNote('순서를 기다리고 있습니다.');
+  if (f.status === 'running') return showNote('이 파일을 복구하고 있습니다…');
+
+  let r = state.cache.get(i);
+  if (!r) {
+    const token = ++state.loadToken;
+    showNote('결과를 불러오는 중입니다…');
+    try { r = await state.api.result(state.jobId, i); }
+    catch (e) { if (token === state.loadToken) showNote(e.message); return; }
+    state.cache.set(i, r);
+    if (token !== state.loadToken || state.selected !== i) return;
+  }
+  if (f.status === 'failed' && state.tab === 'report')
+    return showOut(r.error || '오류 내용이 기록되지 않았습니다.', true, '복구 실패 · 오류 메시지');
+  const body = r[state.tab];
+  if (!body) return showNote(f.status === 'failed' ? '복구에 실패해 ' + TAB_FILE[state.tab] + ' 이 만들어지지 않았습니다.' : TAB_FILE[state.tab] + ' 결과가 없습니다.');
+  showOut(body, false, TAB_FILE[state.tab] + ' · ' + body.length.toLocaleString('ko-KR') + '자');
+}
+
+function renderAll() { renderChips(); renderList(); renderSummary(); renderDetail(); }
+
+function select(i) {
+  state.selected = i; state.loadToken++;
+  renderList(); renderDetail();
+}
+
+/* ---------- actions ---------- */
+function setPicked(fileList) {
+  const files = [...fileList].filter(f => f.name.toLowerCase().endsWith('.hwpx'));
+  if (!files.length) { $('picked').textContent = 'hwpx 파일만 올릴 수 있습니다.'; return; }
+  state.picked = files; state.jobId = null; state.running = false; state.error = '';
+  state.cache.clear(); state.selected = 0; state.filter = 'all';
+  state.files = files.map(f => ({ name: f.name, status: 'ready' }));
+  $('picked').textContent = files.length + '개 선택됨';
+  renderAll();
+}
+
+async function start(api, files) {
+  if (state.running) return;
+  state.api = api; state.error = ''; state.cache.clear(); state.running = true;
+  state.files = state.files.map(f => ({ name: f.name, status: 'queued' }));
+  renderAll();
+  try { state.jobId = (await api.create(files)).job_id; }
+  catch (e) {
+    state.running = false; state.error = e.message;
+    state.files = state.files.map(f => ({ name: f.name, status: 'ready' }));
+    return renderAll();
+  }
+  poll();
+}
+
+async function poll() {
+  let s;
+  try { s = await state.api.status(state.jobId); state.error = ''; }
+  catch (e) { state.error = e.message + ' 다시 시도합니다.'; renderSummary(); return setTimeout(poll, 3000); }
+  const prev = state.files[state.selected] && state.files[state.selected].status;
+  state.files = s.files;
+  if (state.selected >= s.files.length) state.selected = 0;
+  state.running = s.done < s.total;
+  renderChips(); renderList(); renderSummary();
+  if (state.files[state.selected] && state.files[state.selected].status !== prev) renderDetail();
+  if (state.running) setTimeout(poll, state.api.interval);
+}
+
+$('files').onchange = e => { setPicked(e.target.files); e.target.value = ''; };
+$('run').onclick = () => {
+  if (state.running) return;
+  if (!state.picked.length) { $('picked').textContent = '먼저 hwpx 파일을 선택하세요.'; return; }
+  start(realApi, state.picked);
+};
+$('demo').onclick = () => {
+  const api = makeDemoApi();
+  state.picked = []; state.selected = 0; state.jobId = null;
+  state.files = api.names.map(name => ({ name, status: 'ready' }));
+  $('picked').textContent = '데모 ' + api.names.length + '개';
+  start(api, []);
+};
+$('search').oninput = e => { state.query = e.target.value.trim().toLowerCase(); renderList(); };
+document.querySelectorAll('.tab').forEach(t => t.onclick = () => { state.tab = t.dataset.tab; renderDetail(); });
+$('copy').onclick = async () => {
+  try { await navigator.clipboard.writeText($('out').textContent); $('copy').textContent = '복사됨'; }
+  catch { $('copy').textContent = '복사 실패'; }
+  setTimeout(() => $('copy').textContent = '복사', 1200);
+};
+
+const hero = $('hero');
+addEventListener('dragover', e => { e.preventDefault(); hero.classList.add('over'); });
+addEventListener('dragleave', e => { if (!e.relatedTarget) hero.classList.remove('over'); });
+addEventListener('drop', e => { e.preventDefault(); hero.classList.remove('over'); if (!state.running && e.dataTransfer.files.length) setPicked(e.dataTransfer.files); });
+
+renderAll();
+</script>
+</body>
+</html>
