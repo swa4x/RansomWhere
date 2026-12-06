@@ -33,6 +33,10 @@ button{cursor:pointer}
 .brand{font-family:var(--display);font-size:20px;letter-spacing:.01em;white-space:nowrap}
 .brand b{color:var(--lime);font-weight:400}
 .brand small{font-family:var(--sans);font-size:11px;color:var(--muted);letter-spacing:.18em;margin-left:12px;text-transform:uppercase}
+.nav{display:flex;gap:4px;margin-left:8px}
+.nav a{font-size:13px;color:var(--sub);padding:6px 12px;border-radius:999px;text-decoration:none}
+.nav a:hover{background:var(--card-2);color:var(--text)}
+.nav a[aria-current="page"]{background:var(--lime);color:var(--on-lime);font-weight:600}
 .top .grow{flex:1}
 .picked{font-size:13px;color:var(--sub);white-space:nowrap}
 .btn{border:1px solid var(--line-2);background:transparent;border-radius:999px;padding:8px 16px;font-size:13px;font-weight:600;white-space:nowrap;transition:background .15s,border-color .15s}
@@ -138,7 +142,11 @@ button{cursor:pointer}
 <div class="app">
 
   <header class="top">
-    <div class="brand">HWPX <b>:</b> Recovery<small>RansomWhere</small></div>
+    <div class="brand">HWPX <b>:</b> Recovery</div>
+    <nav class="nav">
+      <a href="simulate.html">손상 시뮬레이터</a>
+      <a href="index.html" aria-current="page">복구</a>
+    </nav>
     <div class="grow"></div>
     <span class="picked" id="picked"></span>
     <input type="file" id="files" class="sr-only" multiple accept=".hwpx">
@@ -163,7 +171,7 @@ button{cursor:pointer}
       <section class="hero" id="hero">
         <h1>HWPX <b>:</b> Recovery</h1>
         <p class="lead">Medusa 랜섬웨어 피해 HWPX 문서 부분 복구 PoC</p>
-        <p class="help">손상된 HWPX 파일을 여기에 끌어다 놓거나 선택하세요. 여러 개를 한 번에 올릴 수 있습니다.</p>
+        <p class="help">정상 HWPX 를 올리면 손상시킨 뒤 복구하고 원본과 비교해 복원율을 냅니다. 이미 손상된 피해 문서를 올리면 복구만 합니다. 끌어다 놓거나 선택하세요.</p>
         <div class="row">
           <label for="files" class="btn primary">파일 선택</label>
           <button class="btn" id="demo">데모 데이터로 미리보기</button>
@@ -211,7 +219,7 @@ button{cursor:pointer}
 <script>
 const $ = id => document.getElementById(id);
 const LABEL = { ready:'선택됨', queued:'대기', running:'진행 중', done:'완료', failed:'실패' };
-const TAB_FILE = { report:'report.txt', preview:'_preview.txt', text:'__text.txt' };
+const TAB_FILE = { report:'report.txt', preview:'_preview.txt', text:'_text.txt' };
 const FILTERS = [['all','전체'],['done','완료'],['failed','실패'],['pending','진행·대기']];
 const C = 326.73;
 
