@@ -114,6 +114,10 @@ def collect(runs):
                 "text_chars": scored["text_chars"],
                 "text_standard_zip": scored["text_standard_zip"], "text_intact_only": scored["text_intact_only"],
                 "text_proposed": scored["text_proposed"], "wrong_chars": scored["wrong_chars"],
+                "text_closed_only": scored["text_closed_only"], "tail_chars": scored["tail_chars"],
+                "tail_sections": scored["tail_sections"],
+                "directory_read": scored["directory_read"], "headerless": scored["headerless"],
+                "headerless_recovered": scored["headerless_recovered"], "listed_lost": scored["listed_lost"],
                 "entries_complete": scored["entries_complete"],
                 "images": scored["images"], "images_complete": scored["images_complete"],
                 "preview_chars": scored["preview_chars"],
@@ -246,8 +250,48 @@ def family_section(rows, runs):
                      "제안 방식 (전체 암호화 제외)", "이미지 복구율"], summary))
 
 
+def tail_section(rows, runs):
+    """1-1. 잘린 끝 조각을 넣기 전과 후"""
+    summary = []
+    for run_name in [run[0] for run in runs] + ["전체"]:
+        g = rows if run_name == "전체" else [r for r in rows if r["run"] == run_name]
+        if not g:
+            continue
+        before, after = mean([r["text_closed_only"] for r in g]), mean([r["text_proposed"] for r in g])
+        diff = f"+{(after - before) * 100:.2f}%p" if before is not None and after is not None else "-"
+        summary.append([html.escape(run_name), len(g), sum(r["section_부분손상"] for r in g), sum(r["tail_sections"] for r in g),
+                        pct(before), f"<b>{pct(after)}</b>", diff, f"{sum(r['tail_chars'] for r in g):,}자"])
+    return ("<h2>1-1. 잘린 끝 조각 포함 효과</h2>"
+            "<p class='note'>부분손상 section 은 XML 이 중간에서 끝난다. '이전'은 닫힌 &lt;hp:t&gt; 만 쓴 값, "
+            "'이후'는 열린 채 끝난 마지막 &lt;hp:t&gt; 안의 글자까지 쓴 값이다 (위 표의 '제안 방식'은 이후 값). "
+            "늘어나는 양은 부분손상 section 하나에 많아야 문장 조각 하나다. 늘어난 글자도 원본과 대조해 맞는 것만 센다.</p>"
+            + table(["실행", "문서", "부분손상 section (예측)", "끝 조각을 얻은 section", "본문 복원율: 이전", "본문 복원율: 이후",
+                     "차이", "늘어난 글자"], summary))
+
+
+def directory_section(rows, runs):
+    """1-2. 목차(중앙 디렉터리)를 읽은 결과"""
+    summary = []
+    for run_name in [run[0] for run in runs] + ["전체"]:
+        g = rows if run_name == "전체" else [r for r in rows if r["run"] == run_name]
+        if not g:
+            continue
+        read = [r for r in g if r["directory_read"]]
+        summary.append([html.escape(run_name), len(g), f"{len(read)}개", sum(r["entries"] for r in read),
+                        sum(r["listed_lost"] for r in read), sum(r["headerless"] for r in read),
+                        f"<b>{sum(r['headerless_recovered'] for r in read)}</b>"])
+    return ("<h2>1-2. 목차 읽기</h2>"
+            "<p class='note'>파일 끝의 목차(중앙 디렉터리)가 평문으로 남은 문서에서는 원래 엔트리의 이름과 크기를 모두 안다. "
+            "'잃은 엔트리'는 목차에는 있지만 건지지 못한 것, '목차로만 아는 엔트리'는 그중 로컬 헤더가 암호화돼 헤더로는 찾을 수 없던 것이다. "
+            "헤더와 데이터가 붙어 있어서 헤더가 암호화되면 데이터 첫 바이트도 대개 암호화돼 있다. "
+            "그래서 '목차로 새로 건진 엔트리'는 드물고, 목차의 쓸모는 무엇을 잃었는지 보여 주는 데 있다.</p>"
+            + table(["실행", "문서", "목차를 읽은 문서", "그 문서들의 원래 엔트리", "잃은 엔트리", "목차로만 아는 엔트리",
+                     "목차로 새로 건진 엔트리"], summary))
+
+
 def build_html(rows, tests, seconds, prows=(), perrors=None, runs=()):
-    parts = [pattern_section(list(prows), perrors or {}), family_section(rows, runs)]
+    parts = [pattern_section(list(prows), perrors or {}), family_section(rows, runs), tail_section(rows, runs),
+             directory_section(rows, runs)]
 
     # 2. Medusa 간격별 요약
     medusa = [r for r in rows if r["family"] == "medusa"]

@@ -8,7 +8,18 @@ detector.py — 엔트리 식별 + 4상태 판정 (M2)
     암호화     데이터 첫 바이트부터 암호화 구간 → 복구 불가
     판정불가   데이터 길이를 알 수 없음 (크기를 데이터 뒤에 적는 ZIP),
                또는 암호화 구간을 모르는 문서에서 CRC-32 가 맞지 않는 엔트리
-    (식별불가: 로컬 헤더가 암호화된 엔트리. 피해 문서에서는 찾을 수 없어서 목록에 나오지 않는다)
+    (식별불가: 로컬 헤더가 암호화된 엔트리. 헤더로는 찾을 수 없어서 entries 에 나오지 않는다)
+
+목차(중앙 디렉터리)가 평문으로 남아 있으면 그것도 읽는다 (USE_DIRECTORY).
+    - 문서에 원래 엔트리가 몇 개 있었고 이름·크기가 무엇인지 안다
+    - 헤더가 암호화된 엔트리도 위치를 계산할 수 있다: 데이터 시작 = 다음 엔트리의 헤더 위치 - 압축 크기
+      이렇게 찾은 엔트리는 headerless 목록에 따로 넣는다 (entries 는 이전과 같다).
+        정상       데이터 전체가 평문이고 CRC-32 가 목차의 값과 같다
+        부분손상   데이터 첫 바이트가 평문이고, 데이터 바로 앞에 남은 평문이 파일 이름의 끝과 같다 (위치 확인)
+        암호화     데이터 첫 바이트가 암호화 구간
+        판정불가   위치를 확인할 수 없음 (CRC 불일치, data descriptor, 계산한 위치가 말이 안 됨)
+    헤더와 데이터는 붙어 있어서, 헤더가 암호화되면 데이터 첫 바이트도 대개 암호화돼 있다.
+    그래서 목차로 새로 건지는 엔트리는 드물다. 주된 쓸모는 '무엇을 잃었는지'를 보여 주는 것이다.
 
 실행:
     python modules/m2_detector/detector.py <피해 문서>     한 파일의 판정표
@@ -24,11 +35,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "modules" / "common"))
-from hwpx_core import find_entries, inflate_prefix, overlaps    # noqa: E402
+from hwpx_core import find_entries, inflate_prefix, overlaps, read_directory    # noqa: E402
 from identify import describe, identify                        # noqa: E402
 
 NORMAL, PARTIAL, ENCRYPTED, UNKNOWN = "정상", "부분손상", "암호화", "판정불가"
 STATES = (NORMAL, PARTIAL, ENCRYPTED, UNKNOWN)
+USE_DIRECTORY = True     # 목차(중앙 디렉터리)를 읽을지. False 면 이전 동작 (로컬 헤더만)
 
 
 def classify(entry, ranges):
@@ -66,14 +78,63 @@ def crc_matches(data, entry):
     return len(body) == entry["original_size"] and (zlib.crc32(body) & 0xFFFFFFFF) == entry["crc32"]
 
 
+def trusted_directory(data, found, ranges):
+    """목차를 읽어서 믿을 만하면 돌려준다. 아니면 None.
+
+    믿는 조건: 구조가 온전히 읽히고, 암호화 구간과 겹치지 않고,
+               헤더로 찾은 엔트리가 모두 목차에 같은 위치·같은 압축 크기로 들어 있다.
+    """
+    directory = read_directory(data)
+    if directory is None or overlaps(directory["start"], directory["end"], ranges):
+        return None
+    listed = {e["header_offset"]: e for e in directory["entries"]}
+    for entry in found:
+        match = listed.get(entry["header_offset"])
+        if match is None or match["name"] != entry["name"]:
+            return None
+        if not entry["has_descriptor"] and match["compressed_size"] != entry["compressed_size"]:
+            return None
+    return directory
+
+
+def judge_headerless(data, listed, ranges, known):
+    """목차에만 있는 엔트리(헤더가 암호화됨) 하나의 판정. listed 에 state 등을 붙여 돌려준다."""
+    size = listed["compressed_size"]
+    start = listed["next_offset"] - size                     # 데이터 시작 = 다음 헤더 위치 - 압축 크기
+    entry = dict(listed, data_offset=start, from_directory=True, safe_length=0, crc_ok=None)
+    if listed["has_descriptor"] or listed["method"] not in (0, 8) or start < listed["header_offset"] + 30 + listed["name_length"]:
+        entry["state"] = UNKNOWN
+        return entry
+    if not known:                                            # 구간을 모름 → CRC 가 맞는 것만 인정
+        entry["crc_ok"] = crc_matches(data, entry)
+        entry["state"] = NORMAL if entry["crc_ok"] else UNKNOWN
+    elif size and overlaps(start, start + 1, ranges):
+        entry["state"] = ENCRYPTED
+    elif not overlaps(start, start + size, ranges):
+        entry["crc_ok"] = crc_matches(data, entry)
+        entry["state"] = NORMAL if entry["crc_ok"] else UNKNOWN
+    else:
+        # 앞부분만 평문. CRC 로 확인할 수 없으니 데이터 바로 앞에 남은 평문이 파일 이름의 끝인지 본다
+        name = listed["name"].encode("utf-8")
+        keep = 0
+        while keep < len(name) and not overlaps(start - keep - 1, start - keep, ranges):
+            keep += 1
+        entry["state"] = PARTIAL if keep and data[start - keep:start] == name[-keep:] else UNKNOWN
+    if entry["state"] in (NORMAL, PARTIAL):
+        entry["safe_length"] = safe_length(entry, ranges)
+    return entry
+
+
 def judge(data):
     """피해 문서 바이트 → 판정 결과 dict.
 
         infected   감염된 파일로 보는가 (정상 ZIP 이면 False)
         family     판별한 패밀리 ("medusa", "royal", ... / 감염이 아니면 None)
         footer     identify 결과 (패밀리, 원본 크기, 암호화 구간 ...). 감염이 아니면 None
-        entries    엔트리 목록. 각 엔트리에 state, safe_length, crc_ok 가 붙는다
-        counts     상태별 개수
+        entries    로컬 헤더로 찾은 엔트리 목록. 각 엔트리에 state, safe_length, crc_ok 가 붙는다
+        counts     상태별 개수 (entries 기준)
+        directory  목차를 읽었으면 {"start", "end", "total": 목차의 엔트리 수}, 못 읽었으면 None
+        headerless 목차에만 있는 엔트리 목록 (헤더가 암호화됨). 형식은 entries 와 같고 from_directory 가 True
     """
     info = identify(data)
     known = info is None or info["ranges"] is not None      # 암호화 구간을 아는가
@@ -93,13 +154,38 @@ def judge(data):
         entry["crc_ok"] = crc_ok
         entries.append(entry)
 
+    directory, headerless = None, []
+    if info is not None and USE_DIRECTORY:
+        found = trusted_directory(data, entries, ranges)
+        if found is not None:
+            directory = {"start": found["start"], "end": found["end"], "total": len(found["entries"])}
+            seen = {e["header_offset"] for e in entries}
+            headerless = [judge_headerless(data, listed, ranges, known)
+                          for listed in found["entries"] if listed["header_offset"] not in seen]
+
     return {
         "infected": info is not None,
         "family": info["family"] if info else None,
         "footer": info,
         "entries": entries,
         "counts": {s: sum(1 for e in entries if e["state"] == s) for s in STATES},
+        "directory": directory,
+        "headerless": headerless,
     }
+
+
+def directory_lines(result):
+    """목차로 알게 된 것을 설명하는 줄 목록 (리포트용)"""
+    if result["directory"] is None:
+        return ["목차: 읽지 못함 (암호화됐거나 없음). 원래 엔트리가 몇 개였는지는 알 수 없음"]
+    total = result["directory"]["total"]
+    usable = [e for e in result["entries"] + result["headerless"] if e["state"] in (NORMAL, PARTIAL)]
+    lines = [f"목차: 원래 엔트리 {total}개 중 {len(usable)}개 복구 "
+             f"(정상 {sum(1 for e in usable if e['state'] == NORMAL)}, 부분손상 {sum(1 for e in usable if e['state'] == PARTIAL)}) / "
+             f"헤더가 암호화돼 목차로만 아는 엔트리 {len(result['headerless'])}개"]
+    for e in result["headerless"]:
+        lines.append(f"  목차로만 앎 [{e['state']}] {e['original_size']:>11,} B  {e['name']}")
+    return lines
 
 
 # ---------------------------------------------------------------- 출력
@@ -116,6 +202,8 @@ def print_one(path):
         print(f"  {e['state']:<5} {crc:<4} {e['header_offset']:>12,} {e['compressed_size']:>12,} "
               f"{e['safe_length']:>12,}  {e['name']}")
     print("  합계: " + ", ".join(f"{state} {count}" for state, count in result["counts"].items() if count))
+    for line in directory_lines(result):
+        print("  " + line)
 
 
 def print_all(folder):

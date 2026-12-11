@@ -99,6 +99,71 @@ def find_entries(data, end=None):
     return entries
 
 
+# ---------------------------------------------------------------- 2-1. 목차(중앙 디렉터리) 읽기
+EOCD_SIG = b"PK\x05\x06"                         # 목차 끝 표시
+EOCD = struct.Struct("<4sHHHHIIH")               # 22바이트
+CENTRAL_SIG = b"PK\x01\x02"                      # 목차의 엔트리 하나
+CENTRAL = struct.Struct("<4sHHHHHHIIIHHHHHII")   # 고정 부분 46바이트
+
+
+def read_directory(data, end=None):
+    """파일 끝쪽의 목차를 읽는다. 온전히 읽히지 않으면 None (암호화됐거나 없음).
+
+    로컬 헤더와 달리 목차에는 모든 엔트리의 이름·위치·압축 크기·CRC 가 한곳에 모여 있다.
+    피해 문서는 목차 뒤에 푸터가 붙어 있으므로 끝에서부터 표시를 찾고, 아래를 모두 만족할 때만 인정한다.
+        - 목차 끝 표시가 가리키는 '목차 시작 + 목차 길이'가 표시의 위치와 같다
+        - 적힌 개수만큼 엔트리가 차례로 읽히고 정확히 목차 끝에서 끝난다
+        - 엔트리의 헤더 위치가 모두 목차 시작보다 앞이고 서로 다르다
+
+    반환: {"start": 목차 시작, "end": 목차 끝 표시가 끝나는 위치, "entries": [...]}
+        entries 의 각 항목: name, header_offset, method, crc32, compressed_size, original_size,
+                            has_descriptor, name_length, next_offset(다음 엔트리의 헤더 위치. 마지막은 목차 시작)
+        폴더 항목(이름이 / 로 끝남)은 넣지 않는다.
+    """
+    limit = len(data) if end is None else min(end, len(data))
+    pos = data.rfind(EOCD_SIG, max(0, limit - 70000), limit)
+    while pos != -1:
+        found = _directory_at(data, pos)
+        if found is not None:
+            return found
+        pos = data.rfind(EOCD_SIG, max(0, limit - 70000), pos)
+    return None
+
+
+def _directory_at(data, pos):
+    if pos + EOCD.size > len(data):
+        return None
+    _, disk, start_disk, count_here, count, size, start, comment_len = EOCD.unpack_from(data, pos)
+    if disk or start_disk or count_here != count or count == 0 or start + size != pos:
+        return None
+    if 0xFFFFFFFF in (size, start) or count == 0xFFFF:       # ZIP64 는 다루지 않는다
+        return None
+    records, cursor = [], start
+    for _ in range(count):
+        if cursor + CENTRAL.size > pos or data[cursor:cursor + 4] != CENTRAL_SIG:
+            return None
+        (_, _made, _need, flags, method, _time, _date, crc, csize, usize,
+         name_len, extra_len, note_len, _disk, _iattr, _eattr, offset) = CENTRAL.unpack_from(data, cursor)
+        raw_name = data[cursor + CENTRAL.size:cursor + CENTRAL.size + name_len]
+        cursor += CENTRAL.size + name_len + extra_len + note_len
+        try:
+            name = raw_name.decode("utf-8")
+        except UnicodeDecodeError:
+            return None
+        if cursor > pos or offset >= start or not name_len:
+            return None
+        records.append({"name": name, "header_offset": offset, "method": method, "crc32": crc,
+                        "compressed_size": csize, "original_size": usize,
+                        "has_descriptor": bool(flags & 0x0008), "name_length": name_len})
+    if cursor != pos or len({r["header_offset"] for r in records}) != len(records):
+        return None
+    ordered = sorted(records, key=lambda r: r["header_offset"])
+    for record, following in zip(ordered, ordered[1:] + [{"header_offset": start}]):
+        record["next_offset"] = following["header_offset"]
+    return {"start": start, "end": pos + EOCD.size + comment_len,
+            "entries": [r for r in ordered if not r["name"].endswith("/")]}
+
+
 # ---------------------------------------------------------------- 3. 부분 해제
 def inflate_prefix(compressed):
     """deflate 데이터를 풀 수 있는 데까지 푼다.
