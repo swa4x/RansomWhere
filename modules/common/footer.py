@@ -141,9 +141,8 @@ def collect_evidence(data, content_end):
     return evidence
 
 
-def score(evidence, original_size, interval):
-    """간격 가정 하나의 (모순 수, 설명 안 됨 수)"""
-    ranges = encrypted_ranges(original_size, interval)
+def score_ranges(evidence, ranges):
+    """암호화 구간 가정 하나의 (모순 수, 설명 안 됨 수). 간격이 아닌 다른 패턴의 구간에도 쓴다 (identify.py)"""
     contradictions = unexplained = 0
     for header, start, end, ok, broken_at, next_signature in evidence:
         if overlaps(header, start, ranges):
@@ -160,6 +159,11 @@ def score(evidence, original_size, interval):
         if next_signature is False and not overlaps(end, end + 2, ranges):
             unexplained += 1                             # (마)
     return contradictions, unexplained
+
+
+def score(evidence, original_size, interval):
+    """간격 가정 하나의 (모순 수, 설명 안 됨 수)"""
+    return score_ranges(evidence, encrypted_ranges(original_size, interval))
 
 
 def estimate_interval(data, original_size, prefer=()):

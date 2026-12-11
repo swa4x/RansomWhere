@@ -1,37 +1,65 @@
 # HWPX-Recovery
 
-Medusa 랜섬웨어의 간헐 암호화로 손상된 HWPX 문서에서, 키 없이 남아 있는 본문과 이미지를 꺼내는 PoC.
+간헐 암호화 랜섬웨어로 손상된 HWPX 문서에서, 키 없이 남아 있는 본문과 이미지를 꺼내는 PoC.
+
+피해 문서를 넣으면 ① 어떤 랜섬웨어에 당했는지 판별하고 ② 그 패밀리의 암호화 구간에 맞춰 남은 내용을 꺼낸 뒤 ③ 결과 리포트를 낸다.
+지금 판별하는 패밀리는 Medusa, Royal, Rhysida, BlackCat, Agenda, Akira, Play, HYFLOCK, LockBit(2.0), DarkSide, BlackMatter 열한 개다.
+
+| 패밀리 | 푸터로 식별 | 암호화 구간을 정하는 방법 | 판별 |
+|---|---|---|---|
+| Medusa | 끝 344 B, `MEDUSA` 시그니처 | 푸터의 간격 | 확정 |
+| Royal | 끝 528 B, 크기 8 B + -ep 8 B | 푸터의 -ep 값 | 확정 |
+| Rhysida | 끝 1036 B, 길이 칸 두 개 + 버전 칸 | 크기만으로 정해짐 | 확정 |
+| BlackCat | 끝 268 B, 앞뒤 같은 표식 4 B | 모드 후보 중 파일에 남은 증거와 맞는 것 | 패밀리 확정, 모드 추정 |
+| Akira | 끝 534 B, 0 열두 개 + 모드 + 비율 + 원본 크기 | 푸터의 모드와 비율 | 확정 |
+| Play | 끝 1064 B, 청크 크기 칸 + 표식의 xxHash32 | 규칙 후보 두 개 중 증거와 맞는 것 | 패밀리 확정, 규칙 추정 |
+| HYFLOCK | 끝 556 B, 표식 `HFLKEY01` | 푸터의 암호화 길이 (앞 4,096 B) | 확정 |
+| LockBit 2.0 | 끝 512 B, 표시 없음 | 앞 4 KB | 추정 (Agenda 2022 와 증거로 구분) |
+| DarkSide | 끝 144 B, 표시 없음 | 앞 0x80000 B (FAST) | 추정 |
+| BlackMatter | 끝 132 B, 표시 없음 | 앞 1 MiB | 추정 |
+| Agenda 2022 | 끝 512 B, 표시 없음 | 설정 후보 중 증거와 맞는 것 | 추정 (증거가 없으면 미상) |
+| Agenda 2026 | 끝 30 B 문자열 | 규칙 미확인 | 판별만 |
+
+구간을 정하지 못한 문서(미상, Agenda 2026)는 CRC-32 가 맞는 엔트리만 건진다.
+후보를 증거로 가르지 못하면 후보들의 암호화 구간을 합쳐서 쓴다 (덜 암호화된 쪽을 잘못 고르지 않도록).
+표시가 없는 푸터(512, 144, 132 B)는 '원본 끝에서 ZIP 목차가 정확히 끝나는가'로 길이를 가린다. 앞부분만 암호화하는 패밀리는
+파일 끝이 평문이라 이 방법이 통하고, 전체가 암호화된 작은 파일은 가릴 수 없어 '미상'이 된다.
 
 ## 폴더 구조
 
 ```
 HWPX-Recovery/
-├── app.py                      통합 진입점: input → 판정 → 추출 → output + 리포트
+├── app.py                      통합 진입점: input → 판별 → 판정 → 추출 → output + 리포트
+├── run_all.py                  전체 실험을 한 번에 돌리고 results/report.html 을 만든다
 ├── modules/
 │   ├── common/
 │   │   ├── hwpx_core.py        간격표, 암호화 구간, 로컬 헤더 찾기, 부분 압축 해제
-│   │   └── footer.py           푸터 읽기, 변종 간격 추정
+│   │   ├── footer.py           Medusa 푸터 읽기, 변종 간격 추정
+│   │   └── identify.py         패밀리 판별: 푸터 모양 → 패밀리, 패턴 후보 → 암호화 구간
 │   ├── m1_simulator/
-│   │   ├── simulator.py        원본 → 피해 문서 + 라벨
+│   │   ├── simulator.py        원본 → 패밀리별 피해 문서 + 라벨 (RUNS 목록)
 │   │   └── dataset_report.py   원본 점검, 구조 통계
 │   ├── m2_detector/
 │   │   └── detector.py         엔트리 식별, 4상태 판정, CRC-32 확인
 │   ├── m3_recovery/
 │   │   └── extractor.py        본문 텍스트·이미지 추출
+│   ├── patterns/               패밀리별 암호화 구간 함수 (docs/pattern_spec.md)
 │   └── m4_evaluation/
 │       ├── ceiling.py          복구 상한 (원본만으로 예측)
 │       ├── evaluate.py         복원율 채점, 방식 비교
 │       └── no_text.py          본문을 못 얻은 문서의 원인
-├── tests/                      test_detector.py, test_footer.py, test_extractor.py
+├── tests/                      test_detector.py, test_footer.py, test_extractor.py, test_patterns.py, test_identify.py
 ├── input/                      분석할 피해 문서를 넣는 곳
 ├── output/                     복구 결과가 나오는 곳
-├── dataset/                    originals(원본), sim_medusa_v4(피해 문서 + labels)
+├── dataset/                    originals(원본), sim_<실행 이름>(피해 문서 + labels): sim_medusa_v4, sim_royal, sim_rhysida, sim_blackcat, sim_agenda_*
 ├── results/                    측정 결과 (csv)
-└── docs/                       structure_analysis.md, dataset_report.md
+└── docs/                       structure_analysis.md, dataset_report.md, pattern_spec.md
 ```
 
 `common` 은 m2 ~ m4 가 함께 쓴다. `m1_simulator` 는 일부러 `common` 을 쓰지 않는다.
 만드는 쪽과 판정하는 쪽이 같은 코드를 쓰면 규칙이 틀려도 테스트로 드러나지 않기 때문이다.
+Medusa 는 구간 규칙까지 양쪽이 따로 구현한다. 다른 패밀리는 구간 계산을 `patterns` 에서 함께 쓰고
+(손계산 예시로 검증: `tests/test_patterns.py`), 푸터만 만드는 코드(m1)와 읽는 코드(`identify.py`)를 따로 짰다.
 복구 쪽(m2, m3, app.py)은 원본·라벨·키를 읽지 않는다. 그것들은 m1 과 m4, tests 만 본다.
 
 ## 설치 (Windows)
@@ -52,20 +80,37 @@ pip install -r requirements.txt
 python app.py
 ```
 
-문서마다 `output\<이름>\` 에 `report.txt`(판정표와 추출 결과), `_text.txt`(본문), `_preview.txt`(미리보기 텍스트),
+문서마다 `output\<이름>\` 에 `report.txt`(판별 결과, 판정표, 추출 결과), `_text.txt`(본문), `_preview.txt`(미리보기 텍스트),
 건진 엔트리 파일이 나온다. 앞부분만 건진 엔트리는 이름 끝에 `.partial` 이 붙는다. 전체 요약은 `output\summary.csv`.
+전체가 암호화된 문서(예: BlackCat Auto 의 10MB 이하)는 리포트에 "전체 암호화 (복구 대상 아님)"으로 나온다.
+
+파일 하나의 판별 결과만 볼 때:
+
+```powershell
+python modules\common\identify.py <피해 문서>
+```
 
 ## 실험 순서
+
+한 번에 돌릴 때 (피해 문서 만들기 → 판별·복구·채점 → 테스트 → `results\report.html`):
+
+```powershell
+python run_all.py                          # 전체
+python run_all.py --runs medusa_v4,royal   # 일부 패밀리만
+```
+
+피해 문서를 만들 패밀리와 설정은 `modules\m1_simulator\simulator.py` 의 `RUNS` 에 있다.
+단계별로 돌릴 때:
 
 `dataset\originals` 에 정상 HWPX 를 넣고 차례로 실행한다.
 
 ```powershell
 python modules\m1_simulator\dataset_report.py     # 원본 점검, 구조 통계
 python modules\m4_evaluation\ceiling.py           # 복구 상한 예측
-python modules\m1_simulator\simulator.py          # 피해 문서 만들기
+python modules\m1_simulator\simulator.py          # 피해 문서 만들기 (RUNS 전부, --run royal 로 하나만)
 python modules\m2_detector\detector.py            # 전체 판정 요약
 python modules\m3_recovery\extractor.py           # 전체 추출 요약
-python modules\m4_evaluation\evaluate.py          # 복원율 채점
+python modules\m4_evaluation\evaluate.py          # 판별 정확도, 복원율 채점 (dataset\sim_* 전부)
 python modules\m4_evaluation\no_text.py           # 본문을 못 얻은 문서의 원인
 ```
 
@@ -83,9 +128,13 @@ python modules\common\footer.py dataset\sim_medusa_v4\H044_medusa.hwpx
 python tests\test_detector.py
 python tests\test_footer.py
 python tests\test_extractor.py
+python tests\test_patterns.py
+python tests\test_identify.py
 ```
 
-## 결과 (원본 100개: 1MB 미만 50개, 1~20MB 50개)
+## 결과: Medusa (원본 100개: 1MB 미만 50개, 1~20MB 50개)
+
+아래는 패밀리를 넓히기 전에 Medusa 로 잰 값이다. 다른 패밀리의 값은 `python run_all.py` 로 다시 재서 채운다.
 
 | | I=4 (1MB 미만) | I=512 (1~20MB) |
 |---|---|---|
@@ -100,9 +149,35 @@ python tests\test_extractor.py
 - 추출한 본문에 원본과 다른 글자는 없었다. 온전히 건진 엔트리 1,776개는 원본과 바이트 단위로 같았다.
 - 본문을 얻지 못한 문서는 11개(모두 1MB 미만)이고, 그중 9개는 미리보기 텍스트가 남아 있었다.
 
+## 넣지 않은 것과 이유
+
+자료에서 값을 확인하지 못한 것은 만들지 않았다. 가정으로 채운 항목은 각 패턴 모듈의 `ASSUMED` 에 있다.
+
+| 대상 | 넣지 않은 이유 | 있으면 넣을 수 있는 것 |
+|---|---|---|
+| LockBit 3.0 (Black) | 앞부분 전용이 아니라 0x20000 B 청크를 before / skip / after 그룹으로 나눠 암호화한다. 그룹별 청크 수를 정하는 파일 크기별 표가 원문(Calif)에서 그림으로만 실려 있어 값을 얻지 못했다. 그 값은 푸터의 암호화된 부분에 있어 피해 파일에서 읽을 수도 없다. 청크 크기도 자료가 갈린다 (0x20000 / 0x200000). | [Calif 글](https://calif.io/research/lockbit-v3)의 Grouping algorithm 표 (Appendix E) |
+| LockBit 5.0 | 0x5000000 B 를 기준으로 방식이 갈린다는 것만 글에 있고, 암호화 비율과 꼬리 필드 크기는 그림에 있다 (ASEC). | 꼬리 구조와 크기별 규칙 |
+| DarkSide AUTO 모드 | 파일 크기에 따라 건너뛰는 값이 바뀐다고만 나와 있고 규칙이 없다. FAST 와 FULL 만 만들었다. | 크기별 규칙 |
+| DarkSide, BlackMatter 푸터 검증 | 푸터의 체크섬 계산법(반복 횟수, 출력 순서)을 확인하지 못했다. 판별은 푸터 길이와 남은 구조로 추정한다. | 체크섬 계산법 (판별을 '확정'으로 올릴 수 있다) |
+| BlackMatter 큰 파일 옵션 | mdf, ndf, edb, mdb, accdb 확장자에만 적용된다. HWPX 와 무관하다. | - |
+| HYFLOCK 10월 17일 이전 빌드 | '본문 + 24 B 길이·nonce 기록'이라는 것만 나와 있다. | 꼬리 구조 |
+| Akira 2024년 Linux 변종 | 푸터 구조를 확인하지 못했다. | 꼬리 구조 |
+| Agenda 2026 빌드 | 조각 위치를 정하는 규칙을 확인하지 못해 판별만 한다. | 조각 규칙 |
+
 ## 한계
 
-- 피해 문서는 시뮬레이터로 만든 것이며 실제 Medusa 피해 파일이 아니다.
+- 피해 문서는 시뮬레이터로 만든 것이며 실제 랜섬웨어 피해 파일이 아니다. 암호문은 AES-256-CBC(Medusa, Royal)와
+  AES-256-CTR(Rhysida, BlackCat, Agenda)로 만들었고 실제 패밀리의 알고리즘과 다를 수 있다.
+  복구는 키와 암호문 내용을 쓰지 않으므로 결과에 영향이 없다. 푸터의 암호화된 키 자리는 가짜 값이다.
+- BlackCat 과 Agenda 는 암호화 설정이 푸터에 평문으로 없어서, 관측된 설정 후보 중에서 고른다.
+  후보에 없는 설정으로 암호화된 문서는 구간을 잘못 정할 수 있다 (후보: `identify.py` 의 `*_CANDIDATES`).
+- Play 는 암호화 규칙이 자료마다 다르다 (실행 관찰: 청크를 하나 걸러 / 정적 분석: 첫·마지막 청크만). 둘 다 후보로 두고 증거로 고른다.
+  푸터의 표식 16 B 값, 원본 크기를 얻는 방법, 패딩 여부는 자료에서 확인하지 못해 가정이다 (`modules/patterns/play.py` 의 `ASSUMED`).
+- Akira 는 2023년 판(푸터 534 B) 기준이다. 2024년 Linux 변종은 푸터 구조를 확인하지 못했다.
+- LockBit 2.0 의 푸터 길이(512 B)는 출처가 한 건이다. DarkSide 는 512 KB 보다 작은 파일, HYFLOCK 은 작은 파일의 기준 크기가 가정이다.
+- DarkSide, BlackMatter, LockBit 2.0 은 푸터에 읽을 수 있는 표시가 없어 판별이 '추정'이고, 전체가 암호화된 작은 파일은 '미상'이 된다.
+- Agenda 2022 는 푸터에 표시가 없어 평문으로 남은 구조가 없으면 '미상'이 된다. Agenda 2026 은 판별만 한다.
+- Royal 은 약 5.2MB 이하, BlackCat Auto 는 10MB 이하, Rhysida 는 1MiB 미만이 전체 암호화라 복구 대상이 아니다.
 - 8KB 미만과 20MB 이상 문서는 측정하지 않았다.
 - "일반 ZIP 으로 열기"는 파이썬의 ZIP 기능으로 한 것이고 7-Zip 프로그램을 실행한 것이 아니다.
   "온전한 엔트리만"은 White Phoenix 의 방식을 직접 구현한 것이다.

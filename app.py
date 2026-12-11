@@ -1,9 +1,12 @@
 """
-app.py — 통합 진입점:  input → 판정(M2) → 추출(M3) → output + 리포트
+app.py — 통합 진입점:  input → 패밀리 판별 → 판정(M2) → 추출(M3) → output + 리포트
+
+피해 문서가 어떤 랜섬웨어(Medusa, Royal, Rhysida, BlackCat, Agenda)에 당했는지 먼저 판별하고,
+그 패밀리의 암호화 구간에 맞춰 키 없이 남은 내용을 꺼낸다.
 
 input 폴더에 피해 문서를 넣고 실행하면, 문서마다 output/<이름>/ 에 결과가 나온다.
 
-    report.txt      판정표와 추출 결과
+    report.txt      판별 결과, 판정표, 추출 결과
     _text.txt       본문 텍스트 (얻었을 때)
     _preview.txt    미리보기 텍스트 (얻었을 때)
     그 밖의 파일    건진 엔트리. 앞부분만 건진 것은 .partial
@@ -23,6 +26,7 @@ ROOT = Path(__file__).resolve().parent
 for folder in ("common", "m2_detector", "m3_recovery"):
     sys.path.insert(0, str(ROOT / "modules" / folder))
 from extractor import extract, save        # noqa: E402
+from identify import describe              # noqa: E402
 
 INPUT_DIR = ROOT / "input"
 OUTPUT_DIR = ROOT / "output"
@@ -33,10 +37,17 @@ def build_report(path, result):
     judged = result["judged"]
     info = judged["footer"]
     lines = [f"파일: {path.name}"]
-    lines.append(f"원본 크기 {info['original_size']:,} B, 간격 I={info['interval']} (표 값 {info['table_interval']}), "
-                 f"암호화 구간 {len(info['ranges'])}개")
-    if info["interval"] != info["table_interval"]:
-        lines.append("주의: 푸터의 간격이 표 값과 다름 (변종일 수 있음)")
+    lines.append("[판별]  " + describe(info))
+    if info["family"] == "medusa" and info["interval"] != info["table_interval"]:
+        lines.append("  주의: 푸터의 간격이 표 값과 다름 (변종일 수 있음)")
+    if info["note"]:
+        lines.append(f"  주의: {info['note']}")
+    for c in info["candidates"] or []:
+        same = f" (= {c['same_as']} 와 같은 구간)" if c["same_as"] else ""
+        mark = "  ← 선택" if c["mode"] in info["mode"].split(" 또는 ") else ""
+        lines.append(f"  후보 {c['mode']:<30} 모순 {c['contradictions']:>3}, 설명 안 됨 {c['unexplained']:>3}{same}{mark}")
+    if info["full"]:
+        lines.append("  이 문서는 전체가 암호화되어 키 없이 건질 내용이 없음")
     lines.append("")
     lines.append("[판정]  " + ", ".join(f"{state} {count}" for state, count in judged["counts"].items()))
     lines.append(f"  {'상태':<5} {'CRC':<4} {'헤더 위치':>10} {'압축 크기':>10} {'안전 길이':>10}  이름")
@@ -63,12 +74,13 @@ def process(path):
     started = time.perf_counter()
     result = extract(path.read_bytes())
     judged = result["judged"]
-    row = {"file": path.name, "infected": judged["infected"], "interval": "", "entries_found": len(judged["entries"]),
+    row = {"file": path.name, "infected": judged["infected"], "family": "", "confidence": "", "mode": "", "full": "",
+           "interval": "", "entries_found": len(judged["entries"]),
            "정상": 0, "부분손상": 0, "암호화": 0, "판정불가": 0,
            "text_chars": 0, "verified_text_chars": 0, "preview_chars": 0,
            "images_complete": 0, "images_partial": 0, "seconds": 0}
     if not judged["infected"]:
-        print(f"{path.name}: Medusa 푸터 없음 → 감염된 파일이 아닌 것으로 보고 건너뜀")
+        print(f"{path.name}: 감염 흔적 없음 (정상 ZIP) → 건너뜀")
         return row
 
     out_dir = OUTPUT_DIR / path.stem
@@ -78,7 +90,9 @@ def process(path):
 
     row.update(judged["counts"])
     row.update({
-        "interval": judged["footer"]["interval"],
+        "family": judged["footer"]["family"], "confidence": judged["footer"]["confidence"],
+        "mode": judged["footer"]["mode"], "full": judged["footer"]["full"],
+        "interval": judged["footer"].get("interval", ""),
         "text_chars": sum(len(p) for p in result["text"]),
         "verified_text_chars": sum(len(p) for p in result["verified_text"]),
         "preview_chars": len(result["preview"] or ""),
@@ -86,7 +100,7 @@ def process(path):
         "images_partial": sum(1 for i in result["images"] if i["status"] == "partial"),
         "seconds": round(time.perf_counter() - started, 3),
     })
-    print(f"{path.name}: I={row['interval']}, 정상 {row['정상']} / 부분손상 {row['부분손상']}, "
+    print(f"{path.name}: {describe(judged['footer'])}\n    정상 {row['정상']} / 부분손상 {row['부분손상']}, "
           f"본문 {row['text_chars']:,}자, 미리보기 {row['preview_chars']:,}자 → {out_dir}")
     return row
 
