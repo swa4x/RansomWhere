@@ -13,6 +13,7 @@ extractor.py — 텍스트·이미지 추출 (M3)
 실행:
     python modules/m3_recovery/extractor.py <피해 문서>    한 파일 추출 → results/recovered/<이름>/
     python modules/m3_recovery/extractor.py                dataset/sim_medusa_v4 전체 요약
+    python modules/m3_recovery/extractor.py --dir <폴더>    다른 폴더 전체 요약 (예: dataset/sim_royal)
 """
 import csv
 import re
@@ -189,7 +190,7 @@ def print_all(folder):
         result = extract(path.read_bytes())
         info = result["judged"]["footer"] or {}
         rows.append({
-            "file": path.name, "interval": info.get("interval", ""),
+            "file": path.name, "family": info.get("family", ""), "interval": info.get("mode", ""),
             "complete": sum(1 for i in result["items"] if i["status"] == "complete"),
             "partial": sum(1 for i in result["items"] if i["status"] == "partial"),
             "text_chars": sum(len(p) for p in result["text"]),
@@ -212,7 +213,7 @@ def print_all(folder):
         with_text = sum(1 for r in group if r["text_chars"])
         only_preview = sum(1 for r in group if not r["text_chars"] and r["preview_chars"])
         nothing = sum(1 for r in group if not r["text_chars"] and not r["preview_chars"])
-        print(f"  간격 I={interval}: 문서 {len(group)}개 → 본문을 얻은 문서 {with_text}개, "
+        print(f"  {interval or '(감염 아님)'}: 문서 {len(group)}개 → 본문을 얻은 문서 {with_text}개, "
               f"미리보기 텍스트만 {only_preview}개, 글자를 못 얻은 문서 {nothing}개 / "
               f"이미지: 온전 {sum(r['images_complete'] for r in group)}개, 앞부분만 {sum(r['images_partial'] for r in group)}개")
     print(f"  → {csv_path}")
@@ -220,6 +221,8 @@ def print_all(folder):
 
 
 def main():
+    if len(sys.argv) > 2 and sys.argv[1] == "--dir":
+        return print_all(Path(sys.argv[2]))
     if len(sys.argv) > 1:
         print_one(Path(sys.argv[1]))
         return 0

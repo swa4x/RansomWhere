@@ -12,7 +12,15 @@ evaluate.py — 복구 성능 채점 (M4)
     온전한 엔트리만  CRC 가 맞는 엔트리만 쓴다 (White Phoenix 방식)
     제안 방식        온전한 엔트리 + 부분손상 엔트리의 앞부분
 
-실행:  python modules/m4_evaluation/evaluate.py
+패밀리 판별도 같이 채점한다 (정답은 라벨).
+    판별 정확도   = 라벨의 패밀리와 판별한 패밀리가 같은 문서 수 / 문서 수
+    구간 결과     일치: 판별한 암호화 구간이 실제와 같음
+                  안전: 실제 구간을 모두 포함하지만 더 넓게 잡음 (복구량은 줄지만 암호문을 본문으로 내지 않음)
+                  위험: 실제로 암호화된 구간을 놓침
+                  모름: 구간을 정하지 못해 CRC 가 맞는 엔트리만 건짐
+
+실행:  python modules/m4_evaluation/evaluate.py              dataset/sim_* 전부
+       python modules/m4_evaluation/evaluate.py --run royal   한 실행만
 """
 import csv
 import io
@@ -30,6 +38,31 @@ from extractor import extract, section_text, SECTION      # noqa: E402
 
 ORIGINALS = ROOT / "dataset" / "originals"
 VICTIMS = ROOT / "dataset" / "sim_medusa_v4"
+RANGE_RESULTS = ("일치", "안전", "위험", "모름")
+
+
+def merged(ranges, limit):
+    """구간을 limit 안으로 자르고 겹치거나 맞닿은 것을 합친다 (비교용)"""
+    out = []
+    for start, end in sorted((int(s), min(int(e), limit)) for s, e in ranges):
+        if start >= end:
+            continue
+        if out and start <= out[-1][1]:
+            out[-1][1] = max(out[-1][1], end)
+        else:
+            out.append([start, end])
+    return out
+
+
+def compare_ranges(found, truth, size):
+    """판별한 구간과 라벨의 실제 구간 비교 → RANGE_RESULTS 중 하나"""
+    if found is None:
+        return "모름"
+    found, truth = merged(found, size), merged(truth, size)
+    if found == truth:
+        return "일치"
+    covered = all(any(fs <= ts and te <= fe for fs, fe in found) for ts, te in truth)
+    return "안전" if covered else "위험"
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff")
 
 
@@ -72,7 +105,7 @@ def standard_zip_sections(victim):
 
 
 def evaluate_one(victim_path):
-    label = json.loads((VICTIMS / "labels" / f"{victim_path.stem}.json").read_text(encoding="utf-8"))
+    label = json.loads((victim_path.parent / "labels" / f"{victim_path.stem}.json").read_text(encoding="utf-8"))
     original_path = ORIGINALS / label["original_file"]
 
     # 정답: 원본에서 읽은 것
@@ -111,10 +144,20 @@ def evaluate_one(victim_path):
     def rate(part, whole):
         return round(part / whole, 4) if whole else ""
 
+    info = result["judged"]["footer"] or {}
+    family = label.get("family", "medusa")
     return {
         "file": victim_path.name,
+        "run": label.get("run", victim_path.parent.name[len("sim_"):]),
+        "family": family,
+        "family_found": info.get("family", "clean"),
+        "family_ok": info.get("family") == family,
+        "mode_found": info.get("mode", ""),
+        "confidence": info.get("confidence", ""),
+        "ranges_result": compare_ranges(info.get("ranges"), label["encrypted_ranges"], label["original_size"]),
+        "full": label.get("full", label["encrypted_bytes"] == label["original_size"]),
         "original_size": label["original_size"],
-        "interval": label["interval"],
+        "interval": label.get("interval", ""),
         "text_chars": total_chars,
         "text_standard_zip": rate(matched["standard_zip"], total_chars),
         "text_intact_only": rate(matched["intact_only"], total_chars),
@@ -134,16 +177,29 @@ def mean(values):
     return sum(values) / len(values) if values else 0.0
 
 
+def run_folders(wanted=None):
+    """dataset/sim_* 폴더 중 피해 문서가 있는 것: [(실행 이름, 폴더)]"""
+    found = []
+    for folder in sorted((ROOT / "dataset").glob("sim_*")):
+        name = folder.name[len("sim_"):]
+        if (wanted is None or name in wanted) and any(folder.glob("*.hwpx")):
+            found.append((name, folder))
+    return found
+
+
 def main():
-    victims = sorted(VICTIMS.glob("*.hwpx"))
-    if not victims:
+    wanted = sys.argv[2].split(",") if len(sys.argv) > 2 and sys.argv[1] == "--run" else None
+    folders = run_folders(wanted)
+    if not folders:
         print("피해 문서가 없습니다. 먼저 simulator.py 를 실행하세요.")
         return 1
     rows = []
-    for index, path in enumerate(victims, 1):
-        rows.append(evaluate_one(path))
-        if index % 20 == 0:
-            print(f"  채점 {index}/{len(victims)}")
+    for name, folder in folders:
+        victims = sorted(folder.glob("*.hwpx"))
+        for index, path in enumerate(victims, 1):
+            rows.append(evaluate_one(path))
+            if index % 20 == 0:
+                print(f"  [{name}] 채점 {index}/{len(victims)}")
 
     out_dir = ROOT / "results" / "evaluation"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -154,16 +210,18 @@ def main():
         writer.writerows(rows)
 
     print(f"\n피해 문서 {len(rows)}개 채점 (비율은 문서별 값의 평균)")
-    print(f"{'간격':>6} {'문서':>4} | {'본문 복원율':^34} | {'엔트리':>7} {'이미지':>7}")
-    print(f"{'':>6} {'':>4} | {'일반 ZIP':>9} {'온전한 것만':>9} {'제안 방식':>9} | {'복구율':>7} {'복구율':>7}")
-    for interval in sorted({r["interval"] for r in rows}):
-        group = [r for r in rows if r["interval"] == interval]
-        print(f"{'I=' + str(interval):>6} {len(group):>5} | "
-              f"{mean([r['text_standard_zip'] for r in group]):>11.1%} "
-              f"{mean([r['text_intact_only'] for r in group]):>13.1%} "
-              f"{mean([r['text_proposed'] for r in group]):>12.1%} | "
-              f"{mean([r['entries_complete'] for r in group]):>9.1%} "
-              f"{mean([r['images_complete'] for r in group]):>9.1%}")
+    print(f"{'실행':<14} {'문서':>4} {'판별':>6} {'전체암호화':>5} | 구간: 일치/안전/위험/모름 | "
+          f"{'일반 ZIP':>8} {'온전한 것만':>8} {'제안 방식':>8} | {'엔트리':>6} {'이미지':>6}")
+    for name, _ in folders:
+        group = [r for r in rows if r["run"] == name]
+        ranges = "/".join(str(sum(1 for r in group if r["ranges_result"] == k)) for k in RANGE_RESULTS)
+        print(f"{name:<14} {len(group):>5} {mean([r['family_ok'] for r in group]):>7.0%} "
+              f"{sum(1 for r in group if r['full']):>8} | {ranges:^25} | "
+              f"{mean([r['text_standard_zip'] for r in group]):>9.1%} "
+              f"{mean([r['text_intact_only'] for r in group]):>11.1%} "
+              f"{mean([r['text_proposed'] for r in group]):>10.1%} | "
+              f"{mean([r['entries_complete'] for r in group]):>7.1%} "
+              f"{mean([r['images_complete'] for r in group]):>7.1%}")
     print(f"원본과 다른 글자(0 이어야 함): {sum(r['wrong_chars'] for r in rows)}")
     print(f"파서 점검 - 다른 파서와 글자 수가 다른 문서: {sum(1 for r in rows if r['parser_gap'])}개")
     print(f"본문이 없는 원본(복원율 계산에서 제외): {sum(1 for r in rows if r['text_chars'] == 0)}개")
