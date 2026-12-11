@@ -16,6 +16,7 @@ input 폴더에 피해 문서를 넣고 실행하면, 문서마다 output/<이�
 실행:
     python app.py                 input 폴더 전체
     python app.py <피해 문서>      지정한 파일만
+    python app.py --no-tail       잘린 끝 조각(닫히지 않은 마지막 <hp:t>)을 쓰지 않음 (이전 동작)
 """
 import csv
 import sys
@@ -25,7 +26,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 for folder in ("common", "m2_detector", "m3_recovery"):
     sys.path.insert(0, str(ROOT / "modules" / folder))
+import extractor                            # noqa: E402
 from extractor import extract, save        # noqa: E402
+from detector import directory_lines       # noqa: E402
 from identify import describe              # noqa: E402
 
 INPUT_DIR = ROOT / "input"
@@ -56,13 +59,19 @@ def build_report(path, result):
         lines.append(f"  {e['state']:<5} {crc:<4} {e['header_offset']:>12,} {e['compressed_size']:>12,} "
                      f"{e['safe_length']:>12,}  {e['name']}")
     lines.append("")
+    lines.append("[목차]")
+    lines += ["  " + line for line in directory_lines(judged)]
+    lines.append("")
     lines.append("[추출]")
     for item in result["items"]:
-        lines.append(f"  [{item['status']:<8}] {len(item['payload']):>11,} / {item['original_size']:>11,} B  {item['name']}")
+        lines.append(f"  [{item['status']:<8}] {len(item['payload']):>11,} / {item['original_size']:>11,} B  {item['name']}"
+                     + ("  (목차로 찾음)" if item["from_directory"] else ""))
     chars = sum(len(p) for p in result["text"])
     verified = sum(len(p) for p in result["verified_text"])
     lines.append("")
     lines.append(f"본문: 문단 {len(result['text'])}개, {chars:,}자 (그중 온전한 section 에서 {verified:,}자)")
+    for tail in result["tails"]:
+        lines.append(f"  잘린 끝 조각: {tail['name']} 의 마지막 {tail['chars']:,}자 (문장이 중간에서 끊겨 있음)")
     lines.append(f"미리보기 텍스트: {format(len(result['preview']), ',') + '자' if result['preview'] else '없음'}")
     for image in result["images"]:
         lines.append(f"이미지: {image['name']} [{image['status']}] {image['kind']} {image['size']:,} B")
@@ -76,8 +85,9 @@ def process(path):
     judged = result["judged"]
     row = {"file": path.name, "infected": judged["infected"], "family": "", "confidence": "", "mode": "", "full": "",
            "interval": "", "entries_found": len(judged["entries"]),
+           "directory_entries": "", "directory_only": "", "directory_recovered": "",
            "정상": 0, "부분손상": 0, "암호화": 0, "판정불가": 0,
-           "text_chars": 0, "verified_text_chars": 0, "preview_chars": 0,
+           "text_chars": 0, "verified_text_chars": 0, "tail_chars": 0, "preview_chars": 0,
            "images_complete": 0, "images_partial": 0, "seconds": 0}
     if not judged["infected"]:
         print(f"{path.name}: 감염 흔적 없음 (정상 ZIP) → 건너뜀")
@@ -93,8 +103,12 @@ def process(path):
         "family": judged["footer"]["family"], "confidence": judged["footer"]["confidence"],
         "mode": judged["footer"]["mode"], "full": judged["footer"]["full"],
         "interval": judged["footer"].get("interval", ""),
+        "directory_entries": judged["directory"]["total"] if judged["directory"] else "",
+        "directory_only": len(judged["headerless"]) if judged["directory"] else "",
+        "directory_recovered": sum(1 for i in result["items"] if i["from_directory"]) if judged["directory"] else "",
         "text_chars": sum(len(p) for p in result["text"]),
         "verified_text_chars": sum(len(p) for p in result["verified_text"]),
+        "tail_chars": sum(t["chars"] for t in result["tails"]),
         "preview_chars": len(result["preview"] or ""),
         "images_complete": sum(1 for i in result["images"] if i["status"] == "complete"),
         "images_partial": sum(1 for i in result["images"] if i["status"] == "partial"),
@@ -106,8 +120,11 @@ def process(path):
 
 
 def main():
-    if len(sys.argv) > 1:
-        files = [Path(arg) for arg in sys.argv[1:]]
+    argv = [arg for arg in sys.argv[1:] if arg != "--no-tail"]
+    if "--no-tail" in sys.argv[1:]:
+        extractor.KEEP_TAIL = False
+    if argv:
+        files = [Path(arg) for arg in argv]
     else:
         files = sorted(p for p in INPUT_DIR.glob("*") if p.is_file() and not p.name.startswith("."))
     if not files:

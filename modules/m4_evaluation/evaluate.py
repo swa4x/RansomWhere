@@ -124,15 +124,19 @@ def evaluate_one(victim_path):
     # 복구: 피해 문서만 보고 얻은 것
     victim = victim_path.read_bytes()
     result = extract(victim)
-    matched = {"standard_zip": 0, "intact_only": 0, "proposed": 0}
+    matched = {"standard_zip": 0, "intact_only": 0, "proposed": 0, "closed_only": 0}
     wrong = 0
+    tail_sections = 0                                    # 잘린 끝 조각을 얻은 section 수
     for item in result["items"]:
         if item["name"] not in truth_text:
             continue
-        recovered = "\n".join(section_text(item["payload"]))
+        recovered = "\n".join(section_text(item["payload"], keep_tail=True))
         same = common_prefix_length(recovered, truth_text[item["name"]])
         wrong += len(recovered) - same                   # 원본과 다른 글자 (0 이어야 한다)
         matched["proposed"] += same
+        closed = "\n".join(section_text(item["payload"], keep_tail=False))     # 이전 방식: 닫힌 <hp:t> 만
+        matched["closed_only"] += common_prefix_length(closed, truth_text[item["name"]])
+        tail_sections += len(recovered) > len(closed)
         if item["status"] == "complete":
             matched["intact_only"] += same
     for name, recovered in standard_zip_sections(victim).items():
@@ -162,6 +166,9 @@ def evaluate_one(victim_path):
         "text_standard_zip": rate(matched["standard_zip"], total_chars),
         "text_intact_only": rate(matched["intact_only"], total_chars),
         "text_proposed": rate(matched["proposed"], total_chars),
+        "text_closed_only": rate(matched["closed_only"], total_chars),
+        "tail_chars": matched["proposed"] - matched["closed_only"],
+        "tail_sections": tail_sections,
         "wrong_chars": wrong,
         "parser_gap": parser_gap,
         "entries": len(infos),
@@ -169,6 +176,10 @@ def evaluate_one(victim_path):
         "images": total_images,
         "images_complete": rate(images_ok, total_images),
         "preview_chars": len(result["preview"] or ""),
+        "directory_read": result["judged"]["directory"] is not None,
+        "headerless": len(result["judged"]["headerless"]),
+        "headerless_recovered": sum(1 for i in result["items"] if i["from_directory"]),
+        "listed_lost": (result["judged"]["directory"]["total"] - len(result["items"])) if result["judged"]["directory"] else "",
     }
 
 

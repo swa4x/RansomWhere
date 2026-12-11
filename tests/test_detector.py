@@ -9,6 +9,7 @@ test_detector.py — 판정 모듈(M2) 테스트
 
 실행:  python tests/test_detector.py
 """
+import io
 import json
 import struct
 import sys
@@ -20,8 +21,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "modules" / "common"))
 sys.path.insert(0, str(ROOT / "modules" / "m2_detector"))
-from hwpx_core import BLOCK, inflate_prefix, overlaps                     # noqa: E402
-from detector import classify, judge, safe_length, NORMAL, PARTIAL, ENCRYPTED, UNKNOWN   # noqa: E402
+from hwpx_core import BLOCK, find_entries, inflate_prefix, overlaps, read_directory     # noqa: E402
+from detector import (classify, judge, judge_headerless, safe_length, trusted_directory,  # noqa: E402
+                      NORMAL, PARTIAL, ENCRYPTED, UNKNOWN)
 
 ORIGINALS = ROOT / "dataset" / "originals"
 VICTIMS = ROOT / "dataset" / "sim_medusa_v4"
@@ -153,6 +155,155 @@ class TestAgainstTruth(unittest.TestCase):
         for line in problems[:30]:
             print("  [문제]", line)
         self.assertEqual(len(problems), 0, f"문제 {len(problems)}건 (위 목록 참고)")
+
+
+# ---------------------------------------------------------------- B-1. 목차(중앙 디렉터리)
+def small_zip():
+    """엔트리 세 개짜리 ZIP 바이트: 무압축 하나, deflate 둘"""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr(zipfile.ZipInfo("mimetype"), "application/hwp+zip", zipfile.ZIP_STORED)
+        archive.writestr("Contents/section0.xml", ("<a>" + "가나다라마바사 " * 400 + "</a>").encode("utf-8"), zipfile.ZIP_DEFLATED)
+        archive.writestr("Contents/header.xml", b"<h>" + bytes(range(256)) * 8 + b"</h>", zipfile.ZIP_DEFLATED)
+    return buffer.getvalue()
+
+
+def scramble(data, ranges):
+    """구간을 암호문처럼 보이는 바이트로 바꾼다"""
+    out = bytearray(data)
+    for start, end in ranges:
+        out[start:end] = bytes((b * 131 + 89) % 251 ^ 0xA5 for b in range(end - start))
+    return bytes(out)
+
+
+class TestDirectory(unittest.TestCase):
+
+    def setUp(self):
+        self.clean = small_zip()
+        with zipfile.ZipFile(io.BytesIO(self.clean)) as archive:
+            self.infos = {i.filename: i for i in archive.infolist()}
+            self.start_dir = archive.start_dir
+        self.section = self.infos["Contents/section0.xml"]
+        self.section_data = self.section.header_offset + 30 + len("Contents/section0.xml")
+
+    def headerless(self, ranges, known=True, data=None):
+        """section0 의 헤더를 못 찾은 것으로 보고 목차로 판정"""
+        data = scramble(self.clean, ranges) if data is None else data
+        directory = read_directory(data + b"F" * 300)
+        listed = next(e for e in directory["entries"] if e["name"] == "Contents/section0.xml")
+        return judge_headerless(data, listed, ranges, known), data
+
+    def test_read_directory(self):
+        for tail in (b"", b"F" * 528, b"PK\x05\x06" + b"\x00" * 40):     # 푸터가 없을 때, 있을 때, 푸터에 가짜 표시가 있을 때
+            directory = read_directory(self.clean + tail)
+            self.assertEqual([e["name"] for e in directory["entries"]], list(self.infos))
+            self.assertEqual((directory["start"], directory["end"]), (self.start_dir, len(self.clean)))
+            for entry in directory["entries"]:
+                info = self.infos[entry["name"]]
+                self.assertEqual((entry["header_offset"], entry["compressed_size"], entry["original_size"], entry["crc32"]),
+                                 (info.header_offset, info.compress_size, info.file_size, info.CRC))
+                # 데이터 시작 = 다음 헤더 위치 - 압축 크기
+                self.assertEqual(entry["next_offset"] - entry["compressed_size"], info.header_offset + 30 + len(info.filename))
+
+    def test_damaged_directory_is_rejected(self):
+        self.assertIsNone(read_directory(b""))
+        self.assertIsNone(read_directory(b"no zip here" * 100))
+        self.assertIsNone(read_directory(scramble(self.clean, [(self.start_dir + 10, self.start_dir + 30)])))   # 목차 안이 깨짐
+        self.assertIsNone(read_directory(scramble(self.clean, [(len(self.clean) - 10, len(self.clean))])))      # 목차 끝 표시가 깨짐
+        self.assertIsNone(read_directory(self.clean[:self.start_dir] + self.clean[self.start_dir + 1:]))        # 길이가 안 맞음
+
+    def test_headerless_normal(self):
+        """헤더만 암호화되고 데이터는 통째로 평문 → 정상 (CRC 로 확인)"""
+        entry, data = self.headerless([(self.section.header_offset, self.section.header_offset + 12)])
+        self.assertEqual((entry["state"], entry["crc_ok"], entry["data_offset"]), (NORMAL, True, self.section_data))
+        self.assertEqual(entry["safe_length"], self.section.compress_size)
+        self.assertNotIn("Contents/section0.xml", [e["name"] for e in find_entries(data)])       # 헤더로는 못 찾는다
+
+    def test_headerless_partial(self):
+        """헤더 앞쪽과 데이터 뒤쪽이 암호화 → 부분손상. 데이터 바로 앞의 이름 끝으로 위치를 확인한다"""
+        ranges = [(self.section.header_offset, self.section.header_offset + 12), (self.section_data + 40, self.section_data + 60)]
+        entry, data = self.headerless(ranges)
+        self.assertEqual((entry["state"], entry["safe_length"]), (PARTIAL, 40))
+        piece = inflate_prefix(data[entry["data_offset"]:entry["data_offset"] + 40])[0]
+        with zipfile.ZipFile(io.BytesIO(self.clean)) as archive:
+            self.assertTrue(archive.read("Contents/section0.xml").startswith(piece))
+            self.assertGreater(len(piece), 0)
+
+    def test_headerless_partial_needs_position_proof(self):
+        """헤더가 통째로 암호화되면 위치를 확인할 평문이 없다 → 앞부분을 쓰지 않는다"""
+        ranges = [(self.section.header_offset, self.section_data), (self.section_data + 40, self.section_data + 60)]
+        self.assertEqual(self.headerless(ranges)[0]["state"], UNKNOWN)
+
+    def test_headerless_encrypted(self):
+        entry, _ = self.headerless([(self.section.header_offset, self.section_data + 1)])
+        self.assertEqual((entry["state"], entry["safe_length"]), (ENCRYPTED, 0))
+
+    def test_headerless_crc_mismatch(self):
+        """구간 밖인데 내용이 다르면(구간을 잘못 안 경우) 쓰지 않는다"""
+        broken = scramble(self.clean, [(self.section_data + 5, self.section_data + 9)])
+        entry, _ = self.headerless([(self.section.header_offset, self.section.header_offset + 12)], data=broken)
+        self.assertEqual((entry["state"], entry["crc_ok"]), (UNKNOWN, False))
+
+    def test_headerless_unknown_ranges(self):
+        """암호화 구간을 모를 때는 CRC 가 맞는 것만 정상"""
+        ranges = [(self.section.header_offset, self.section.header_offset + 12)]
+        self.assertEqual(self.headerless(ranges, known=False)[0]["state"], NORMAL)
+        broken = scramble(self.clean, ranges + [(self.section_data + 5, self.section_data + 9)])
+        self.assertEqual(self.headerless(ranges, known=False, data=broken)[0]["state"], UNKNOWN)
+
+    def test_directory_not_trusted(self):
+        ranges = [(self.section.header_offset, self.section.header_offset + 12)]
+        data = scramble(self.clean, ranges)
+        found = find_entries(data)
+        self.assertIsNotNone(trusted_directory(data, found, ranges))
+        self.assertIsNone(trusted_directory(data, found, ranges + [(self.start_dir + 5, self.start_dir + 6)]))   # 목차가 암호화 구간과 겹침
+        fake = dict(found[0], header_offset=found[0]["header_offset"] + 1)
+        self.assertIsNone(trusted_directory(data, [fake], ranges))                                           # 헤더로 찾은 것이 목차에 없음
+
+
+class TestDirectoryAgainstTruth(unittest.TestCase):
+
+    def test_all_families(self):
+        """목차를 읽은 피해 문서: 엔트리 수가 원본과 같고, 목차로만 아는 엔트리 = 원본에서 헤더가 암호화된 엔트리"""
+        folders = [f for f in sorted((ROOT / "dataset").glob("sim_*")) if any(f.glob("*.hwpx"))]
+        if not folders:
+            self.skipTest("피해 문서가 없음: 먼저 simulator.py 를 실행")
+        problems, read, total, headerless, recovered = [], 0, 0, 0, 0
+        for folder in folders:
+            for victim_path in sorted(folder.glob("*.hwpx")):
+                total += 1
+                label = json.loads((folder / "labels" / f"{victim_path.stem}.json").read_text(encoding="utf-8"))
+                victim = victim_path.read_bytes()
+                result = judge(victim)
+                if result["directory"] is None:
+                    if result["headerless"]:
+                        problems.append(f"{victim_path.name}: 목차가 없는데 headerless 가 있음")
+                    continue
+                read += 1
+                ranges = [tuple(r) for r in label["encrypted_ranges"]]
+                original_path = ORIGINALS / label["original_file"]
+                truth = truth_of(original_path, ranges)
+                if result["directory"]["total"] != len(truth):
+                    problems.append(f"{victim_path.name}: 목차 엔트리 수 {result['directory']['total']}, 원본 {len(truth)}")
+                names = {e["name"] for e in result["headerless"]}
+                headerless += len(names)
+                if result["footer"]["ranges"] is not None and names != {n for n, (state, _) in truth.items() if state == UNFOUND}:
+                    problems.append(f"{victim_path.name}: 목차로만 아는 엔트리가 정답과 다름")
+                with zipfile.ZipFile(original_path) as archive:
+                    for entry in result["headerless"]:
+                        if entry["state"] not in (NORMAL, PARTIAL):
+                            continue
+                        recovered += 1
+                        start = entry["data_offset"]
+                        piece = victim[start:start + entry["safe_length"]]
+                        if entry["method"] == 8:
+                            piece = inflate_prefix(piece)[0]
+                        if not archive.read(entry["name"]).startswith(piece):
+                            problems.append(f"{victim_path.name} / {entry['name']}: 목차로 건진 내용이 원본과 다름")
+        print(f"\n  피해 문서 {total}개 중 목차를 읽은 문서 {read}개, 목차로만 아는 엔트리 {headerless}개 (그중 건진 것 {recovered}개)")
+        for line in problems[:30]:
+            print("  [문제]", line)
+        self.assertEqual(len(problems), 0)
 
 
 # ---------------------------------------------------------------- C. 정상 파일

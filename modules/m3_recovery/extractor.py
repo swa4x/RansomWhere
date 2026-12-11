@@ -8,12 +8,20 @@ extractor.py — 텍스트·이미지 추출 (M3)
     암호화     꺼낼 것이 없다
 
 본문 텍스트는 Contents/section*.xml 의 <hp:t> 에서 뽑는다. 앞부분만 남은 XML 은
-문법이 깨지는 곳까지 읽고, 그 전에 완전히 닫힌 <hp:t> 만 쓴다.
+끊기는 곳까지 읽는다.
+
+    닫힌 조각     </hp:t> 까지 다 있는 글자. 항상 쓴다.
+    잘린 끝 조각  <hp:t> 가 열린 채로 XML 이 끝났을 때 그 안에 모인 글자.
+                  KEEP_TAIL 이 True 면 쓴다 (기본). 아래 조건을 모두 만족할 때만:
+                    - XML 이 '끝에서 잘린' 것이어야 한다 (중간이 깨진 것이면 쓰지 않는다)
+                    - 반쯤 잘린 글자(UTF-8 한 글자의 일부), 반쯤 잘린 태그, 반쯤 잘린 &amp; 같은 표기는 버린다
+                  그래서 잘린 끝 조각도 원본 글자의 앞부분이다. 다만 문장이 중간에서 끊겨 있다.
 
 실행:
     python modules/m3_recovery/extractor.py <피해 문서>    한 파일 추출 → results/recovered/<이름>/
     python modules/m3_recovery/extractor.py                dataset/sim_medusa_v4 전체 요약
     python modules/m3_recovery/extractor.py --dir <폴더>    다른 폴더 전체 요약 (예: dataset/sim_royal)
+    (어느 것이든 --no-tail 을 붙이면 잘린 끝 조각을 쓰지 않는다 = 이전 동작)
 """
 import csv
 import re
@@ -31,6 +39,7 @@ SECTION = re.compile(r"^Contents/section(\d+)\.xml$")
 PREVIEW_TEXT = "Preview/PrvText.txt"
 IMAGE_SIGNATURES = ((b"\x89PNG\r\n\x1a\n", "png"), (b"\xff\xd8\xff", "jpg"), (b"GIF8", "gif"), (b"BM", "bmp"))
 INLINE_TEXT = {"tab": "\t", "lineBreak": "\n", "fwSpace": " ", "nbSpace": " "}   # <hp:t> 안의 특수 요소
+KEEP_TAIL = True         # 잘린 끝 조각(닫히지 않은 마지막 <hp:t>)도 쓸지. False 면 이전 동작
 
 
 # ---------------------------------------------------------------- 1. 엔트리 내용 꺼내기
@@ -44,8 +53,29 @@ def payload_of(data, entry):
 
 
 # ---------------------------------------------------------------- 2. 본문 텍스트
-def section_text(xml_bytes):
-    """section XML → 문단 목록. XML 이 중간에 끊겨 있어도 읽을 수 있는 데까지 읽는다."""
+def cut_at_end(rest):
+    """파서가 멈춘 곳부터 끝까지 남은 바이트(rest)가 '끝에서 잘린 것'으로 설명되는가.
+
+    설명되는 경우: 남은 것이 없음 / 닫히지 않은 태그 하나 / 끝나지 않은 &...; 표기 / UTF-8 한 글자의 일부.
+    그 밖에는 XML 중간이 깨진 것으로 본다.
+    """
+    if not rest:
+        return True
+    if rest[:1] == b"<":
+        return b">" not in rest
+    if rest[:1] == b"&":
+        return b";" not in rest and len(rest) <= 12
+    return len(rest) <= 3 and rest[0] >= 0xC0 and all(0x80 <= b < 0xC0 for b in rest[1:])
+
+
+def read_section(xml_bytes, keep_tail=None):
+    """section XML → (문단 목록, 잘린 끝 조각의 글자 수).
+
+    XML 이 중간에 끊겨 있어도 읽을 수 있는 데까지 읽는다.
+    keep_tail 이 None 이면 KEEP_TAIL 을 따른다.
+    """
+    if keep_tail is None:
+        keep_tail = KEEP_TAIL
     paragraphs = []      # 완성된 문단들
     line = []            # 지금 문단에 모인 조각
     piece = []           # 지금 <hp:t> 안의 글자
@@ -67,8 +97,9 @@ def section_text(xml_bytes):
         tag = local(name)
         if depth_in_t[0]:
             depth_in_t[0] -= 1
-            if depth_in_t[0] == 0:           # <hp:t> 가 완전히 닫혔을 때만 인정
+            if depth_in_t[0] == 0:           # <hp:t> 가 닫힘
                 line.append("".join(piece))
+                piece.clear()
         elif tag == "p" and line:            # 문단 끝
             paragraphs.append("".join(line))
             line.clear()
@@ -81,13 +112,27 @@ def section_text(xml_bytes):
     parser.StartElementHandler = start
     parser.EndElementHandler = end
     parser.CharacterDataHandler = chars
+    stopped_at = None
     try:
         parser.Parse(xml_bytes, True)
     except expat.ExpatError:
-        pass                                 # 끊긴 지점. 여기까지 모은 것만 쓴다
+        stopped_at = parser.ErrorByteIndex   # 끊긴 지점. 여기까지 모은 것만 쓴다
+
+    tail = ""
+    if keep_tail and depth_in_t[0] and stopped_at is not None and cut_at_end(xml_bytes[stopped_at:]):
+        tail = "".join(piece)                # 열린 <hp:t> 안에 모인 글자 (잘린 끝 조각)
+        if tail.strip():
+            line.append(tail)
+        else:
+            tail = ""
     if line:
-        paragraphs.append("".join(line))     # 끊긴 문단에서 이미 닫힌 조각
-    return [p for p in paragraphs if p.strip()]
+        paragraphs.append("".join(line))     # 끊긴 문단에서 얻은 조각
+    return [p for p in paragraphs if p.strip()], len(tail)
+
+
+def section_text(xml_bytes, keep_tail=None):
+    """section XML → 문단 목록"""
+    return read_section(xml_bytes, keep_tail)[0]
 
 
 def decode_preview(raw):
@@ -107,8 +152,8 @@ def image_kind(payload):
 
 
 # ---------------------------------------------------------------- 3. 한 문서 추출
-def extract(data):
-    """피해 문서 바이트 → 추출 결과 dict.
+def extract(data, keep_tail=None):
+    """피해 문서 바이트 → 추출 결과 dict. keep_tail: 잘린 끝 조각을 쓸지 (None 이면 KEEP_TAIL)
 
         judged     판정 결과 (detector.judge)
         items      꺼낸 엔트리 목록: name, state, status(complete/partial), payload
@@ -116,10 +161,11 @@ def extract(data):
         verified_text  그중 정상(complete) section 에서 나온 문단
         preview    미리보기 텍스트 (없으면 None)
         images     이미지 목록: name, status, kind, size
+        tails      잘린 끝 조각 목록: name(section 이름), chars(글자 수)
     """
     judged = judge(data)
     items = []
-    for entry in judged["entries"]:
+    for entry in judged["entries"] + judged["headerless"]:   # headerless: 목차로만 찾은 엔트리 (헤더가 암호화됨)
         if entry["state"] not in (NORMAL, PARTIAL):
             continue
         if entry["state"] == NORMAL and entry["crc_ok"] is not True:
@@ -129,14 +175,17 @@ def extract(data):
             continue
         items.append({"name": entry["name"], "state": entry["state"],
                       "status": "complete" if entry["state"] == NORMAL else "partial",
-                      "payload": payload, "original_size": entry["original_size"]})
+                      "payload": payload, "original_size": entry["original_size"],
+                      "from_directory": entry.get("from_directory", False)})
 
     sections = sorted((i for i in items if SECTION.match(i["name"])),
                       key=lambda i: int(SECTION.match(i["name"]).group(1)))
-    text, verified = [], []
+    text, verified, tails = [], [], []
     for item in sections:
-        paragraphs = section_text(item["payload"])
+        paragraphs, tail_chars = read_section(item["payload"], keep_tail)
         text += paragraphs
+        if tail_chars:
+            tails.append({"name": item["name"], "chars": tail_chars})
         if item["status"] == "complete":
             verified += paragraphs
 
@@ -144,7 +193,7 @@ def extract(data):
     images = [{"name": i["name"], "status": i["status"], "kind": image_kind(i["payload"]), "size": len(i["payload"])}
               for i in items if image_kind(i["payload"])]
     return {"judged": judged, "items": items, "text": text, "verified_text": verified,
-            "preview": decode_preview(preview["payload"]) if preview else None, "images": images}
+            "preview": decode_preview(preview["payload"]) if preview else None, "images": images, "tails": tails}
 
 
 def safe_name(name):
@@ -174,6 +223,8 @@ def print_one(path):
     chars = sum(len(p) for p in result["text"])
     verified = sum(len(p) for p in result["verified_text"])
     print(f"  본문: 문단 {len(result['text'])}개, {chars:,}자 (그중 정상 section 에서 {verified:,}자)")
+    for tail in result["tails"]:
+        print(f"  잘린 끝 조각: {tail['name']} 의 마지막 {tail['chars']:,}자 (문장이 중간에서 끊겨 있음)")
     print(f"  미리보기 텍스트: {'있음 ' + format(len(result['preview']), ',') + '자' if result['preview'] else '없음'}")
     complete_images = sum(1 for i in result["images"] if i["status"] == "complete")
     print(f"  이미지: 온전한 것 {complete_images}개, 앞부분만 {len(result['images']) - complete_images}개")
@@ -195,6 +246,7 @@ def print_all(folder):
             "partial": sum(1 for i in result["items"] if i["status"] == "partial"),
             "text_chars": sum(len(p) for p in result["text"]),
             "verified_text_chars": sum(len(p) for p in result["verified_text"]),
+            "tail_chars": sum(t["chars"] for t in result["tails"]),
             "preview_chars": len(result["preview"] or ""),
             "images_complete": sum(1 for i in result["images"] if i["status"] == "complete"),
             "images_partial": sum(1 for i in result["images"] if i["status"] == "partial"),
@@ -221,10 +273,14 @@ def print_all(folder):
 
 
 def main():
-    if len(sys.argv) > 2 and sys.argv[1] == "--dir":
-        return print_all(Path(sys.argv[2]))
-    if len(sys.argv) > 1:
-        print_one(Path(sys.argv[1]))
+    global KEEP_TAIL
+    argv = [a for a in sys.argv[1:] if a != "--no-tail"]
+    if "--no-tail" in sys.argv[1:]:
+        KEEP_TAIL = False
+    if len(argv) > 1 and argv[0] == "--dir":
+        return print_all(Path(argv[1]))
+    if argv:
+        print_one(Path(argv[0]))
         return 0
     return print_all(ROOT / "dataset" / "sim_medusa_v4")
 
