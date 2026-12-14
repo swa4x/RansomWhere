@@ -203,6 +203,12 @@ FLOW_PARAGRAPH_GAP = 120   # 조각 사이가 이만큼(바이트) 이상 벌어
 FLOW_INWORD_GAP = 16       # 이보다 짧고 태그 흔적이 없으면 글자 몇 개가 빠진 자리로 본다
 
 
+def _inside_text_element(out, at):
+    """at 바로 앞의 태그가 글자 요소를 여는 태그(<hp:t>, <hp:t ...>)인가."""
+    lt = out.rfind(b"<", max(0, at - 256), at)
+    return lt >= 0 and D.T_OPEN.fullmatch(bytes(out[lt:at])) is not None
+
+
 def flow_structure(out, known):
     """재동기화로 풀린 한 구간 → [[(이음표, 조각 글), ...], ...]  (문단마다 조각 목록)
 
@@ -210,8 +216,11 @@ def flow_structure(out, known):
     내용을 채워 넣거나 추정하지 않는다. 줄바꿈만 추정이다: 조각 사이가 FLOW_PARAGRAPH_GAP 이상이거나
     문단 태그 흔적이 보이면 문단을 나눈다.
     이음표: ""(사이가 전부 확정된 태그) / HOLE(글자 몇 개가 빠짐) / " □ "(태그가 섞였을 수 있는 빈자리)
+    이은 글에는 짧은 토막(숫자 "10", 기호 "(%)" 등)도 싣는다. 빼면 "전년보다" + "감소" 처럼 사이 글자가
+    표시 없이 사라진 문장이 된다. 공백뿐인 토막은 글자 요소(<hp:t>) 바로 안에 있는 것만 싣는다.
     """
-    pieces = D.known_text_fragments(out, known, ())
+    pieces = [(at, body) for at, body in D.known_text_fragments(out, known, (), min_chars=0)
+              if body.strip() or _inside_text_element(out, at)]
     paragraphs, current, previous_end = [], [], None
     for at, body in pieces:
         joiner = ""

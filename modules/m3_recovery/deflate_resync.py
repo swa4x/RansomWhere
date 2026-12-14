@@ -507,6 +507,7 @@ def resync_entry(data: bytes, entry: dict, ranges, text_like: bool = True) -> di
 T_OPEN = re.compile(rb"<((?:[A-Za-z_][\w.-]*:)?)t(?:\s[^<>]*)?>")
 PREFIX_RE = re.compile(rb"<([A-Za-z_][\w.-]*):")
 HANGUL_RE = re.compile(r"[가-힣]")
+CHARDATA_RE = re.compile(r"(^|>)([^<>]+)(?=<|$)")
 
 
 def known_text_elements(out: bytes, known: bytes) -> list:
@@ -542,9 +543,11 @@ def known_text_fragments(out: bytes, known: bytes, covered: list = (), min_chars
     covered : 이미 요소로 뽑은 구간 [(시작, 끝)] 은 제외한다.
     양쪽이 '>' 와 '<' 로 닫힌 토막은 문자 데이터로 본다. 한쪽이 미확정 바이트에 닿은 토막은
     한글이 2자 이상 있고 속성처럼 보이는 기호(= ")가 없을 때만 받아들인다.
+    min_chars : 이보다 짧은 토막은 버린다. 0 이면 공백뿐인 토막도 돌려준다 (부록의 이은 글용).
     """
     fragments = []
-    for run in re.finditer(rb"\x01+", known):
+    # min_chars 글자보다 짧은 확정 구간에서는 토막이 나올 수 없으므로 건너뛴다 (글자 하나는 1 B 이상)
+    for run in re.finditer(rb"\x01{%d,}" % max(1, min_chars), known):
         a, b = run.start(), run.end()
         piece = out[a:b]
         lead = 0
@@ -560,10 +563,12 @@ def known_text_fragments(out: bytes, known: bytes, covered: list = (), min_chars
         if text is None:
             continue
         offset = a + lead
-        for m in re.finditer(r"(^|>)([^<>]+)(?=<|$)", text):
+        seen_chars = raw_len = 0                           # 토막 시작까지의 바이트 수를 앞에서부터 이어 센다
+        for m in CHARDATA_RE.finditer(text):
             body = m.group(2)
             closed = m.group(1) == ">" and m.end() < len(text)
-            raw_len = len(text[:m.start(2)].encode("utf-8"))
+            raw_len += len(text[seen_chars:m.start(2)].encode("utf-8"))
+            seen_chars = m.start(2)
             body = html.unescape(body)                     # &quot; 등으로 숨은 속성 기호도 걸러지도록 먼저 푼다
             if not closed and (len(HANGUL_RE.findall(body)) < 2 or "=" in body or '"' in body):
                 continue

@@ -13,7 +13,8 @@ evaluate_engine.py 의 문서별 결과에서 사례를 골라, 같은 손상(�
     보고서.json            엔트리 출처(recovered / repaired / template / generated), 참조 검사 결과
 열람_체크리스트.csv 에 한글에서 열어 본 결과를 직접 적는다. 이 스크립트는 열람 여부를 기록하지 않는다.
 
-실행:  python3 modules/m4_evaluation/make_samples.py --originals <폴더> --victims <sim_medusa_v4> --out <저장 폴더>
+실행:  python modules/m4_evaluation/make_samples.py --originals dataset/originals --victims dataset --out samples
+       (--victims 에는 dataset 폴더, 또는 sim_<실행 이름> 폴더 하나를 준다. 먼저 python run_all.py 를 돌려 둔다)
 """
 import argparse
 import csv
@@ -31,8 +32,24 @@ DIR = ROOT / "results" / "evaluation" / "engine"
 LIMIT = 6 * 1024 * 1024
 
 
+AVAILABLE = set()            # --originals 폴더에 있는 파일 이름 (main 이 채운다)
+
+
 def rows(run):
-    path = DIR / f"docs_{run}.csv"
+    """실행의 문서별 결과. 지금 원본 폴더의 문서만 돌려준다.
+
+    시뮬레이터 피해 문서로 잰 결과(docs_<실행>_victims.csv)를 먼저 보고, 거기에 지금 원본이 없으면
+    무해 재현 결과(docs_<실행>.csv)를 본다. 결과 파일이 다른 원본 세트로 잰 것이면 빈 목록이 된다.
+    """
+    base = run[:-len("_victims")] if run.endswith("_victims") else run
+    for path in (DIR / f"docs_{base}_victims.csv", DIR / f"docs_{base}.csv"):
+        found = [r for r in _read(path) if not AVAILABLE or r["file"] in AVAILABLE]
+        if found:
+            return found
+    return []
+
+
+def _read(path):
     if not path.is_file():
         return []
     out = []
@@ -41,7 +58,8 @@ def rows(run):
             if r["error"]:
                 continue
             for k, v in r.items():
-                if k not in ("run", "label", "source", "file", "size_group", "akira_mode", "cause", "error"):
+                if k not in ("run", "label", "source", "file", "size_group", "akira_mode", "cause", "error",
+                             "ext_false_samples"):
                     try:
                         r[k] = float(v) if "." in v else int(v)
                     except ValueError:
@@ -87,14 +105,20 @@ def main():
     parser.add_argument("--out", required=True)
     args = parser.parse_args()
     originals = {p.name: p for p in Path(args.originals).glob("*.hwpx")}
+    AVAILABLE.update(originals)
+    # --victims 는 sim_<실행 이름> 폴더 하나, 또는 그런 폴더들이 든 dataset 폴더. victims[(실행 이름, 원본 이름)] = 피해 문서
+    given_folder = Path(args.victims)
+    folders = [given_folder] if (given_folder / "labels").is_dir() else sorted(given_folder.glob("sim_*"))
     victims = {}
     by_sha = {hashlib.sha256(p.read_bytes()).hexdigest(): p.name for p in originals.values()}
-    for label in (Path(args.victims) / "labels").glob("*.json"):
-        meta = json.loads(label.read_text(encoding="utf-8"))
-        sha = meta.get("source_sha256") or meta.get("original_sha256")              # 팀 라벨은 original_*
-        name = by_sha.get(sha) or (meta.get("original_file") if meta.get("original_file") in originals else None)
-        if name:
-            victims[name] = Path(args.victims) / (label.stem + ".hwpx")
+    for folder in folders:
+        run_name = folder.name.replace("sim_", "", 1)
+        for label in (folder / "labels").glob("*.json"):
+            meta = json.loads(label.read_text(encoding="utf-8"))
+            sha = meta.get("source_sha256") or meta.get("original_sha256")              # 팀 라벨은 original_*
+            name = by_sha.get(sha) or (meta.get("original_file") if meta.get("original_file") in originals else None)
+            if name and (folder / (label.stem + ".hwpx")).is_file():
+                victims[(run_name, name)] = folder / (label.stem + ".hwpx")
     patterns = {name: (pattern, params) for name, _, pattern, params, _ in F.RUNS}
     template = rebuild.load_template(X.TEMPLATE)
     out_root = Path(args.out)
@@ -105,9 +129,15 @@ def main():
             checklist.append({"사례": folder, "문서": "(해당 문서 없음)", "선정 기준": why})
             continue
         raw = originals[name].read_bytes()
-        if run.endswith("_victims"):
-            damaged = victims[name].read_bytes()
+        base_run = run[:-len("_victims")] if run.endswith("_victims") else run
+        victim = victims.get((base_run, name))
+        if run.endswith("_victims") and victim is None:
+            checklist.append({"사례": folder, "문서": "(피해 문서 없음: --victims 에 dataset 폴더를 주세요)", "선정 기준": why})
+            continue
+        if victim is not None:                  # 시뮬레이터 피해 문서가 있으면 그것을 쓴다 (판별도 도구가 스스로 한다)
+            damaged = victim.read_bytes()
             detector.identify, given = F.REAL_IDENTIFY, None
+            run = base_run
         else:
             pattern, params = patterns[run]
             ranges = F.get_pattern(pattern)(len(raw), params)
@@ -157,6 +187,10 @@ def main():
         print(f"{folder}: {name[:40]} ({len(raw):,} B)")
     fields = ["사례", "문서", "선정 기준", "본문 출처", "header.xml 출처", "넣은 이미지", "끊긴 이미지 참조", "고친 서식 참조",
               "strict 열림(직접 기입)", "extended 열림(직접 기입)", "메모(직접 기입)"]
+    out_root.mkdir(parents=True, exist_ok=True)
+    if all(row["문서"].startswith("(") for row in checklist):
+        print("고를 문서가 없습니다. results/evaluation/engine 의 docs_*.csv 가 지금 원본 폴더로 잰 것인지 확인하세요 "
+              "(python run_all.py 를 먼저 돌리면 docs_<실행>_victims.csv 가 생깁니다).")
     with (out_root / "열람_체크리스트.csv").open("w", newline="", encoding="utf-8-sig") as handle:
         writer = csv.DictWriter(handle, fieldnames=fields)
         writer.writeheader()

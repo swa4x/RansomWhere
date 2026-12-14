@@ -174,7 +174,7 @@ def load_structure(path, cache_dir):
     """원본 1개의 본문 section 구조와 정답 텍스트. 느린 부분(블록 경계)은 캐시한다."""
     raw = path.read_bytes()
     cache = cache_dir / (hashlib.sha256(raw).hexdigest()[:24] + ".json") if cache_dir else None
-    layout = json.loads(cache.read_text()) if cache and cache.is_file() else None
+    layout = json.loads(cache.read_text(encoding="utf-8")) if cache and cache.is_file() else None
     sections = []
     with zipfile.ZipFile(path) as archive:
         for info in archive.infolist():
@@ -193,7 +193,7 @@ def load_structure(path, cache_dir):
             comp = raw[s["data_offset"]:s["data_offset"] + s["compressed_size"]]
             layout[s["name"]] = block_layout(comp) if s["method"] == 8 else (1, [0])
         if cache:
-            cache.write_text(json.dumps(layout))
+            cache.write_text(json.dumps(layout), encoding="utf-8")
     for s in sections:
         s["head_end"], s["block_starts"] = layout[s["name"]]
     return raw, sections

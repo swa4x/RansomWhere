@@ -62,6 +62,7 @@ FIELDS = (["run", "label", "source", "file", "size", "size_group", "akira_mode",
              "strict_zip", "strict_xml", "strict_refs", "strict_body", "strict_text", "strict_false",
              "strict_order", "strict_images", "strict_template", "strict_header_doc",
              "ext_zip", "ext_xml", "ext_refs", "ext_text_appendix_ok", "ext_appendix_chars", "ext_false",
+             "ext_false_samples",
              "dangling_images", "style_refs_fixed",
              "base_ms", "final_ms", "orphan_ms", "rebuild_ms", "maxrss_mb", "error"])
 IMAGE_EXT = engine.IMAGE_EXT
@@ -334,11 +335,15 @@ def evaluate_document(task):
                 squeeze = lambda text: re.sub(r"\s+", "", text)                       # noqa: E731
                 plain_all = squeeze(html.unescape(re.sub(rb"<[^>]*>", b"", all_xml).decode("utf-8", "replace")))
                 good = sum(len(t) for t in appendix if t in flat_truth or t in flat_truth_joined)
+                # □ 옆에 붙은 표시용 공백은 떼고 대조한다 (본문이 아닌 XML 의 글자도 flat_xml 로 걸러지도록)
+                unmatched = [t for t in appendix
+                          if t not in flat_truth and t not in flat_truth_joined and t.strip() not in flat_xml
+                          and squeeze(t) not in plain_all
+                          and not (t.strip() and t.strip() in flat_preview)]
+                # 원인을 볼 수 있게 대조에 실패한 토막의 앞부분을 남긴다 (최대 5개, 토막마다 80자)
                 row.update(ext_text_appendix_ok=good, ext_appendix_chars=sum(len(t) for t in appendix),
-                           ext_false=sum(len(t) for t in appendix
-                                         if t not in flat_truth and t not in flat_truth_joined and t not in flat_xml
-                                         and squeeze(t) not in plain_all
-                                         and not (t.strip() and t.strip() in flat_preview)))
+                           ext_false=sum(len(t) for t in unmatched),
+                           ext_false_samples=" ‖ ".join(t.strip()[:80] for t in unmatched[:5]))
         row["rebuild_ms"] = round((time.perf_counter() - t3) * 1000, 2)
 
         cause_rows = [F.CAUSE[c] for c in classes.values() if c in F.CAUSE]

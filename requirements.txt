@@ -1,1 +1,4 @@
 cryptography
+# 아래 둘은 없어도 복구와 run_all.py 는 돈다 (pip install matplotlib pillow)
+# matplotlib   그래프: modules/m4_evaluation/plot_engine.py
+# pillow       평가에서 복구한 이미지가 열리는지 확인: evaluate_engine.py (없으면 그 열이 0 으로 나온다)
