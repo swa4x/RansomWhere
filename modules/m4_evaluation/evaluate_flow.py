@@ -157,6 +157,9 @@ def main():
                 for t in THRESHOLDS:
                     for i in range(4):
                         total_votes[t][i] += r[6][t][i]
+    if not rows:
+        print("조각이 나온 문서가 없습니다. 결과 파일은 쓰지 않았습니다.")
+        return 0
     with (OUT_DIR / "flow_fragments.csv").open("w", newline="", encoding="utf-8-sig") as handle:
         writer = csv.DictWriter(handle, fieldnames=list(rows[0].keys()))
         writer.writeheader()

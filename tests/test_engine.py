@@ -289,5 +289,38 @@ class TestRebuild(unittest.TestCase):
             self.assertFalse(any(b"<!ENTITY" in archive.read(n) for n in archive.namelist()))
 
 
+class TestFlow(unittest.TestCase):
+    """부록에 싣는 '이은 글' (engine.flow_paragraphs)"""
+    XML = ('<hp:p id="1"><hp:run charPrIDRef="1"><hp:t>출생아 수는 전년보다</hp:t></hp:run>'
+           '<hp:run charPrIDRef="12"><hp:t>10</hp:t></hp:run><hp:run charPrIDRef="2"><hp:t> </hp:t></hp:run>'
+           '<hp:run charPrIDRef="3"><hp:t>퍼센트 감소하였다</hp:t></hp:run></hp:p>').encode("utf-8")
+
+    def test_short_text_between_pieces_is_kept(self):
+        # 4자 미만 토막("10")과 글자 요소 안의 공백을 빼면 사이 글자가 표시 없이 사라진 문장이 된다
+        flow = engine.flow_paragraphs(self.XML, b"\x01" * len(self.XML))
+        self.assertEqual(flow, ["출생아 수는 전년보다10 퍼센트 감소하였다"])
+
+    def test_unread_short_text_leaves_a_mark(self):
+        known = bytearray(b"\x01" * len(self.XML))
+        at = self.XML.index(b"<hp:t>10") + 6
+        known[at:at + 2] = b"\x00\x00"                    # "10" 을 읽지 못한 경우
+        flow = engine.flow_paragraphs(self.XML, bytes(known))
+        self.assertEqual(len(flow), 1)
+        self.assertIn(engine.HOLE, flow[0])
+        self.assertNotIn("전년보다퍼센트", flow[0].replace(" ", ""))
+
+    def test_whitespace_between_tags_is_not_text(self):
+        xml = self.XML.replace(b"</hp:run><hp:run", b"</hp:run>\n  <hp:run")
+        flow = engine.flow_paragraphs(xml, b"\x01" * len(xml))
+        self.assertEqual(flow, ["출생아 수는 전년보다10 퍼센트 감소하였다"])
+
+    def test_fragment_positions_with_multibyte_text(self):
+        # 토막 위치(바이트)는 앞의 한글 글자 수와 무관하게 정확해야 한다
+        found = engine.D.known_text_fragments(self.XML, b"\x01" * len(self.XML), ())
+        self.assertEqual([text for _, text in found], ["출생아 수는 전년보다", "퍼센트 감소하였다"])
+        for at, text in found:
+            self.assertEqual(self.XML[at:at + len(text.encode("utf-8"))].decode("utf-8"), text)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

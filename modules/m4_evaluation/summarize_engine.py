@@ -26,7 +26,7 @@ def read(run):
         rows = [r for r in csv.DictReader(handle) if not r["error"]]
     for row in rows:
         for key, value in row.items():
-            if key in ("run", "label", "source", "file", "size_group", "akira_mode", "cause", "error"):
+            if key in ("run", "label", "source", "file", "size_group", "akira_mode", "cause", "error", "ext_false_samples"):
                 continue
             try:
                 row[key] = float(value) if "." in value else int(value)

@@ -60,7 +60,7 @@ HWPX-Recovery/
 │       ├── summarize_engine.py, plot_engine.py    복합 복구 결과 요약 표, 그래프
 │       ├── evaluate_probe.py   손상 구간 자체 계산 평가
 │       ├── evaluate_flow.py    조각 길이 분포, 부록 줄바꿈 추정의 정확도
-│       └── make_samples.py, baseline_infozip.py   한글 열람용 샘플, zip -FF 기준선 (zip 프로그램이 있을 때만)
+│       └── make_samples.py, baseline_infozip.py   한글 열람용 샘플과 체크리스트, zip -FF 기준선 (zip 프로그램이 있을 때만)
 ├── tests/                      test_detector.py, test_footer.py, test_extractor.py, test_patterns.py, test_identify.py,
 │                               test_engine.py, test_probe.py, test_deflate_family.py
 ├── input/                      분석할 피해 문서를 넣는 곳
@@ -275,9 +275,11 @@ python modules\m3_recovery\recover_document.py <피해 문서> --out <폴더>   
 - **증가는 소수 문서에 몰려 있다.** 문서 평균으로는 최대 +3.19%p (Medusa) 다. Rhysida 증가분의 약 78% 가 문서 2개에서 나왔다.
 - **'조각 포함'은 별도 지표다.** 위 "결과: Medusa" 표의 '제안 방식' 복원율과 더하거나 같은 뜻으로 쓰면 안 된다.
   조각은 본문의 원래 위치에 넣지 못하고 extended 재조립본의 부록에만 실린다.
-- **부록에서 원본에 없는 글자가 360자 나왔다** (Rhysida 문서 2개 328자, PLAY Alternate 문서 1개 32자). 원인은 아직 확인하지 않았다.
+- **부록에서 원본에 없는 글자가 360자 나왔다** (Rhysida 문서 2개 328자, PLAY Alternate 문서 1개 32자). 글자를 잘못 읽은 것이 아니라
+  이은 글에서 4자 미만 토막(숫자 등)이 표시 없이 빠진 것으로 보고 고쳤다. 다시 재서 0 이 되는지 확인해야 한다 (`FINAL_REPORT.md` 3-1).
   원본에 없는 요소는 0건, strict 재조립본의 원본에 없는 글자는 0자다.
 - **문서 2개는 처리에 12.3초, 35.7초가 걸렸다.** 나머지 1,298개는 1.5초 이하다 (최대 4개를 동시에 돌리며 잰 값).
+  조각을 뽑는 함수의 비효율을 고쳤다. 두 문서의 시간도 다시 재서 확인해야 한다.
 - 재조립본은 전 설정에서 ZIP·XML 검사를 통과했다. 한글 2022 에서 직접 열어 본 것은 3개뿐이고(다른 원본 세트), 서식·표·이미지 배치는 복구되지 않는다.
 - 피해 문서는 시뮬레이터로 만든 것이며 실제 랜섬웨어 피해 파일이 아니다.
 - 재동기화와 목차 활용은 선행 기술(Brown, DFRWS 2011 / White Phoenix / ZIP 규격)을 HWPX 에 적용한 것이다.
@@ -286,4 +288,4 @@ python modules\m3_recovery\recover_document.py <피해 문서> --out <폴더>   
 암호화 구간을 고정 바이트로 덮어 잰 이전 값이다. 위 값과 섞어 쓰지 않는다.
 
 구조와 파일 목록은 `docs/COMBINED_RECOVERY.md`, 결과 전체와 한계는 `docs/FINAL_REPORT.md` 에 있다.
-`.gitignore` 가 `results/` 를 제외하므로 결과 파일은 `git add -f results` 로 올린 것이다. 다시 잰 뒤에도 같은 명령으로 올린다.
+`.gitignore` 에 `results/` 가 들어 있다. 이미 올라가 있는 결과 파일은 다시 재면 바뀐 것으로 잡히지만, 새로 생긴 결과 파일은 `git add -f` 로 넣어야 올라간다.
