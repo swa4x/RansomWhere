@@ -1,0 +1,7 @@
+﻿run,documents_with_fragments,fragments,fragment_chars,fragment_median_len,fragment_mean_len,chars_in_fragments_10plus_pct,chars_in_fragments_20plus_pct,flow_paragraphs,flow_paragraph_median_len,flow_chars_in_paragraphs_40plus_pct,holes_per_100_chars
+medusa_v4,5,1037,10437,7,10.1,60.0,25.9,921,9,10.9,8.91
+royal,1,7590,73602,7.0,9.7,58.8,24.3,1526,35.0,81.5,9.05
+rhysida,6,7744,216708,13.0,28.0,91.7,79.6,4617,18,80.4,3.43
+play_alternate,2,1619,14752,7,9.1,55.3,23.6,613,16,60.5,9.45
+blackmatter,1,314,3915,8.0,12.5,71.6,38.7,179,16,50.7,6.94
+(전체),15,18304,319414,9.0,17.5,81.2,62.0,7856,18.0,76.9,5.34
