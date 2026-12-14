@@ -17,6 +17,9 @@ input 폴더에 피해 문서를 넣고 실행하면, 문서마다 output/<이�
     python app.py                 input 폴더 전체
     python app.py <피해 문서>      지정한 파일만
     python app.py --no-tail       잘린 끝 조각(닫히지 않은 마지막 <hp:t>)을 쓰지 않음 (이전 동작)
+    python app.py --rebuild       추가로 DEFLATE 부분 복구(손상 구간 뒤쪽)와 문서 재조립까지 한다
+                                  → output/<이름>/rebuild/ 에 새 HWPX 2개(strict, extended), 본문, 보고서
+                                  (한글에서 열리는지는 확인하지 않는다. 기본 동작과 summary.csv 는 그대로다)
 """
 import csv
 import sys
@@ -78,6 +81,19 @@ def build_report(path, result):
     return lines
 
 
+REBUILD = False     # --rebuild 를 주면 True
+
+
+def rebuild_document(path, out_dir):
+    """복합 복구(목차 + DEFLATE 부분 복구) 결과를 새 HWPX 로 재조립한다. 기존 추출 결과는 건드리지 않는다."""
+    import recover_document                  # modules/m3_recovery (필요할 때만 불러온다)
+    _result, summary, files = recover_document.recover_file(path, out_dir / "rebuild")
+    strict = summary["rebuild"]["strict"]
+    body = "피해 문서 본문" if strict["body_from_document"] else ("미리보기 글" if strict["preview_used"] else "본문 없음")
+    print(f"    재조립: {body}, 이미지 {strict['images_included']}개, 틀에서 채운 엔트리 {strict['counts']['template']}개"
+          f" → {files[0].parent}  (한글 열람은 확인하지 않음)")
+
+
 def process(path):
     """문서 하나 처리 → 요약 행(dict)"""
     started = time.perf_counter()
@@ -116,13 +132,20 @@ def process(path):
     })
     print(f"{path.name}: {describe(judged['footer'])}\n    정상 {row['정상']} / 부분손상 {row['부분손상']}, "
           f"본문 {row['text_chars']:,}자, 미리보기 {row['preview_chars']:,}자 → {out_dir}")
+    if REBUILD:
+        try:
+            rebuild_document(path, out_dir)
+        except Exception as error:               # 재조립이 실패해도 기존 추출 결과는 남는다
+            print(f"    재조립 실패 ({type(error).__name__}: {error})")
     return row
 
 
 def main():
-    argv = [arg for arg in sys.argv[1:] if arg != "--no-tail"]
+    global REBUILD
+    argv = [arg for arg in sys.argv[1:] if arg not in ("--no-tail", "--rebuild")]
     if "--no-tail" in sys.argv[1:]:
         extractor.KEEP_TAIL = False
+    REBUILD = "--rebuild" in sys.argv[1:]
     if argv:
         files = [Path(arg) for arg in argv]
     else:

@@ -3,6 +3,7 @@
 간헐 암호화 랜섬웨어로 손상된 HWPX 문서에서, 키 없이 남아 있는 본문과 이미지를 꺼내는 PoC.
 
 피해 문서를 넣으면 ① 어떤 랜섬웨어에 당했는지 판별하고 ② 그 패밀리의 암호화 구간에 맞춰 남은 내용을 꺼낸 뒤 ③ 결과 리포트를 낸다.
+`--rebuild` 를 주면 ④ 암호화 구간 뒤쪽에 남은 글까지 읽고 ⑤ 건진 내용을 새 HWPX 로 다시 묶는다 (아래 "복합 복구와 재조립").
 지금 판별하는 패밀리는 Medusa, Royal, Rhysida, BlackCat, Agenda, Akira, Play, HYFLOCK, LockBit(2.0), DarkSide, BlackMatter 열한 개다.
 
 | 패밀리 | 푸터로 식별 | 암호화 구간을 정하는 방법 | 판별 |
@@ -29,7 +30,7 @@
 
 ```
 HWPX-Recovery/
-├── app.py                      통합 진입점: input → 판별 → 판정 → 추출 → output + 리포트
+├── app.py                      통합 진입점: input → 판별 → 판정 → 추출 → output + 리포트 (--rebuild: 복합 복구 + 재조립)
 ├── run_all.py                  전체 실험을 한 번에 돌리고 results/report.html 을 만든다
 ├── modules/
 │   ├── common/
@@ -42,18 +43,32 @@ HWPX-Recovery/
 │   ├── m2_detector/
 │   │   └── detector.py         엔트리 식별, 4상태 판정, CRC-32 확인
 │   ├── m3_recovery/
-│   │   └── extractor.py        본문 텍스트·이미지 추출
+│   │   ├── extractor.py        본문 텍스트·이미지 추출 (정상은 전체, 부분손상은 앞부분)
+│   │   ├── engine.py           복합 복구: extractor 결과 + 목차 보조 탐색 + 암호화 구간 뒤쪽 읽기, 신뢰 등급
+│   │   ├── deflate_resync.py   DEFLATE 부분 복구 (압축 스트림 중간부터 다시 읽기, 패밀리 구분 없음)
+│   │   ├── damage_probe.py     손상 구간 자체 계산 (판별이 구간을 못 줄 때만)
+│   │   ├── rebuild.py          건진 내용을 새 HWPX 로 재조립 (strict / extended)
+│   │   ├── recover_document.py 문서 1개: 복합 복구 + 재조립을 한 번에
+│   │   └── blank_template.hwpx 재조립에 쓰는 빈 틀
 │   ├── patterns/               패밀리별 암호화 구간 함수 (docs/pattern_spec.md)
 │   └── m4_evaluation/
 │       ├── ceiling.py          복구 상한 (원본만으로 예측)
 │       ├── evaluate.py         복원율 채점, 방식 비교
-│       └── no_text.py          본문을 못 얻은 문서의 원인
-├── tests/                      test_detector.py, test_footer.py, test_extractor.py, test_patterns.py, test_identify.py
+│       ├── no_text.py          본문을 못 얻은 문서의 원인
+│       ├── cd_gain.py          목차만으로 얻는 이득 예측
+│       ├── evaluate_engine.py  복합 복구 실험군 비교 (evaluate_family_deflate.py 의 채점 함수를 쓴다)
+│       ├── summarize_engine.py, plot_engine.py    복합 복구 결과 요약 표, 그래프
+│       ├── evaluate_probe.py   손상 구간 자체 계산 평가
+│       ├── evaluate_flow.py    조각 길이 분포, 부록 줄바꿈 추정의 정확도
+│       └── make_samples.py, baseline_infozip.py   한글 열람용 샘플, zip -FF 기준선 (zip 프로그램이 있을 때만)
+├── tests/                      test_detector.py, test_footer.py, test_extractor.py, test_patterns.py, test_identify.py,
+│                               test_engine.py, test_probe.py, test_deflate_family.py
 ├── input/                      분석할 피해 문서를 넣는 곳
 ├── output/                     복구 결과가 나오는 곳
 ├── dataset/                    originals(원본), sim_<실행 이름>(피해 문서 + labels): sim_medusa_v4, sim_royal, sim_rhysida, sim_blackcat, sim_agenda_*
-├── results/                    측정 결과 (csv)
-└── docs/                       structure_analysis.md, dataset_report.md, pattern_spec.md
+├── results/                    측정 결과 (csv). 복합 복구 결과는 results/evaluation/engine/
+└── docs/                       structure_analysis.md, dataset_report.md, pattern_spec.md,
+                                COMBINED_RECOVERY.md(복합 복구 구조), FINAL_REPORT.md(복합 복구 결과와 한계)
 ```
 
 `common` 은 m2 ~ m4 가 함께 쓴다. `m1_simulator` 는 일부러 `common` 을 쓰지 않는다.
@@ -92,12 +107,16 @@ python modules\common\identify.py <피해 문서>
 
 ## 실험 순서
 
-한 번에 돌릴 때 (피해 문서 만들기 → 판별·복구·채점 → 테스트 → `results\report.html`):
+한 번에 돌릴 때 (피해 문서 만들기 → 판별·복구·채점 → 복합 복구 평가 → 테스트 → `results\report.html`):
 
 ```powershell
 python run_all.py                          # 전체
 python run_all.py --runs medusa_v4,royal   # 일부 패밀리만
+python run_all.py --no-engine              # 복합 복구 평가 생략 (빠름)
 ```
+
+복합 복구 평가는 같은 피해 문서(`dataset\sim_*`)를 `engine.recover` 로 다시 읽어 `report.html` 의 "1-3. 복합 복구" 표로 넣는다.
+순수 Python 이라 전체 실행에 수 분이 더 걸릴 수 있다.
 
 피해 문서를 만들 패밀리와 설정은 `modules\m1_simulator\simulator.py` 의 `RUNS` 에 있다.
 단계별로 돌릴 때:
@@ -130,6 +149,9 @@ python tests\test_footer.py
 python tests\test_extractor.py
 python tests\test_patterns.py
 python tests\test_identify.py
+python tests\test_engine.py
+python tests\test_probe.py
+python tests\test_deflate_family.py
 ```
 
 ## 결과: Medusa (원본 100개: 1MB 미만 50개, 1~20MB 50개)
@@ -205,5 +227,49 @@ python tests\test_identify.py
 - 변종 간격 추정은 푸터가 맞는 변종에서는 20건 모두 맞았지만, 푸터가 틀린 경우 40건 중 3건에서
   실제 암호화 구간을 놓쳤다 (증거가 부족한 문서).
 - 크기를 데이터 뒤에 적는 ZIP(data descriptor)은 '판정불가'로 둔다. 측정한 100개에는 없었다.
-- 건진 엔트리를 다시 한글 문서로 묶는 기능은 없다. `header.xml` 이 100개 중 94개에서 유실되기 때문에
-  본문을 건져도 그대로는 한글에서 열 수 없다.
+- 기본 실행(`python app.py`)은 건진 엔트리를 파일로 내놓기만 한다. `header.xml` 이 100개 중 94개에서 유실되기 때문에
+  본문을 건져도 그대로는 한글에서 열 수 없다. 다시 한글 문서로 묶으려면 `--rebuild` 를 쓴다 (아래). 그때도 유실된 서식은
+  복구되지 않고 빈 틀의 서식으로 대신한다.
+
+## 복합 복구와 재조립 (추가 기능)
+
+목차 탐색 결과에 DEFLATE 부분 복구(손상 구간 뒤쪽 읽기)를 결합하고, 건진 내용을 새 HWPX 로 재조립한다.
+옵션을 주지 않으면 기존 동작과 `summary.csv` 는 그대로다.
+
+```powershell
+python app.py --rebuild                                                    # input 폴더 전체
+python modules\m3_recovery\recover_document.py <피해 문서> --out <폴더>     # 문서 1개만
+```
+
+`output\<이름>\rebuild\` 에 재조립본 두 개와 본문(`_복구_본문.txt`), 보고서(`_복구_보고서.json`)가 나온다.
+
+- `_복구_strict.hwpx`: CRC-32 로 확인된 엔트리와, 부분손상 본문 중 완전히 닫힌 마지막 문단까지만 싣는다.
+- `_복구_extended.hwpx`: strict 에 더해, 암호화 구간 뒤쪽에서 읽힌 글을 문서 끝 부록으로 싣는다. 읽지 못한 자리는 `□` 로 남긴다.
+- 도구가 써 넣은 문단은 모두 `[복구 도구]` 로 시작한다. 빈 틀에서 가져온 엔트리는 보고서에 `template` 로 표시하고 복구량에 넣지 않는다.
+
+건진 내용에는 신뢰 등급이 붙는다.
+
+| 등급 | 뜻 |
+|---|---|
+| Complete | 크기와 CRC-32 가 헤더(또는 목차) 값과 일치 |
+| Partial | 암호화 구간 앞의 정상 부분 (CRC 로는 확인 못 함) |
+| Resync | 암호화 구간 뒤에서 읽은, 여는 태그부터 닫는 태그까지 모든 바이트가 확정된 글자 요소 |
+| Fragment | 확정된 글자지만 요소 경계나 본문 안 위치를 확인하지 못한 조각 |
+
+### 결과를 말할 때 주의할 점
+
+아래는 `docs/FINAL_REPORT.md` 의 값이다 (원본 100개, 13개 설정, 2026-12-14 실행).
+
+- **수치는 '무해 재현'으로 잰 것이다.** 원본 사본의 암호화 구간을 고정 바이트로 덮어쓴 문서이고, 시뮬레이터가 만든 피해 문서(`dataset\sim_*`)가 아니다.
+  `sim_*` 로 잰 값은 `python run_all.py` 가 `report.html` 의 "1-3. 복합 복구" 표와 `results\evaluation\engine\docs_<실행 이름>_victims.csv` 로 낸다.
+  발표·보고에는 그 값을 쓴다.
+- **완성된 글자 요소(Resync) 기준으로는 어느 설정에서도 복원율이 늘지 않았다.** 늘어난 것은 문자 조각(Fragment)까지 셌을 때뿐이다
+  (13개 설정 중 5개: Rhysida 글자 합산 37.20 → 51.22%, Royal 10.61 → 15.41% 등).
+- **증가는 문서 1~6개에 몰려 있다.** 문서 평균으로는 최대 +2.09%p 다. Rhysida 증가분의 약 74% 가 문서 1개에서 나왔다.
+- **'조각 포함'은 별도 지표다.** 위 "결과: Medusa" 표의 '제안 방식' 복원율과 더하거나 같은 뜻으로 쓰면 안 된다.
+  조각은 본문의 원래 위치에 넣지 못하고 extended 재조립본의 부록에만 실린다.
+- 재조립본은 ZIP·XML 구조를 자동으로 검사한 것이다. 한글 2022 에서 직접 열어 본 것은 3개뿐이고, 서식·표·이미지 배치는 복구되지 않는다.
+- 재동기화와 목차 활용은 선행 기술(Brown, DFRWS 2011 / White Phoenix / ZIP 규격)을 HWPX 에 적용한 것이다.
+
+구조와 파일 목록은 `docs/COMBINED_RECOVERY.md`, 결과 전체와 한계는 `docs/FINAL_REPORT.md` 에 있다.
+`.gitignore` 가 `results/` 를 제외하므로 두 문서가 가리키는 csv 와 그래프는 저장소에 올라가지 않는다. 각자 위 명령으로 다시 만든다.

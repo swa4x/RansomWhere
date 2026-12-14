@@ -6,8 +6,10 @@ run_all.py — 전체 실험을 한 번에 돌리고 결과를 파일 하나로 
     2) 원본마다 감염 결과를 예측한다          (ceiling.py 의 계산)
     3) 피해 문서마다 패밀리 판별·판정·추출·채점을 한다   (evaluate.py 의 계산)
     4) 패밀리별 복구 상한을 예측한다           (PATTERN_RUNS 의 패턴마다 ceiling.py 계산, --no-patterns 로 생략)
-    5) 테스트 다섯 개를 돌린다                 (--no-tests 로 생략)
-    6) results/report.html, report.csv, patterns.csv 를 쓴다
+    5) 복합 복구(목차 + DEFLATE 부분 복구 + 재조립)를 같은 피해 문서로 잰다   (evaluate_engine.py, --no-engine 으로 생략)
+         판별까지 도구가 스스로 한 결과다. results/evaluation/engine/docs_<실행 이름>_victims.csv 가 생긴다
+    6) 테스트 여덟 개를 돌린다                 (--no-tests 로 생략)
+    7) results/report.html, report.csv, patterns.csv 를 쓴다
 
 report.html 은 브라우저에서 바로 열리는 한 장짜리 결과 문서다. 표의 제목을 누르면 그 열로 정렬된다.
 
@@ -17,6 +19,7 @@ report.html 은 브라우저에서 바로 열리는 한 장짜리 결과 문서�
     python run_all.py --no-tests     테스트 생략 (빠름)
     python run_all.py --no-open      끝난 뒤 브라우저를 열지 않음
     python run_all.py --no-patterns  패밀리별 복구 상한 예측 생략
+    python run_all.py --no-engine    복합 복구 평가 생략 (순수 Python 이라 수 분 걸릴 수 있다)
     python run_all.py --runs medusa_v4,royal   일부 실행만 (이름은 simulator.RUNS)
 
 피해 문서를 만들 패밀리와 설정은 modules/m1_simulator/simulator.py 의 RUNS,
@@ -42,7 +45,9 @@ from evaluate import evaluate_one, RANGE_RESULTS   # noqa: E402
 from patterns import module_of        # noqa: E402
 
 ORIGINALS = ROOT / "dataset" / "originals"
-TESTS = ("test_detector.py", "test_footer.py", "test_extractor.py", "test_patterns.py", "test_identify.py")
+TESTS = ("test_detector.py", "test_footer.py", "test_extractor.py", "test_patterns.py", "test_identify.py",
+         "test_engine.py", "test_probe.py", "test_deflate_family.py")
+ENGINE_DIR = ROOT / "results" / "evaluation" / "engine"
 FAMILY_NAMES = {"medusa": "Medusa", "royal": "Royal", "rhysida": "Rhysida", "blackcat": "BlackCat",
                 "agenda": "Agenda", "akira": "Akira", "play": "Play", "hyflock": "HYFLOCK", "lockbit": "LockBit",
                 "darkside": "DarkSide", "blackmatter": "BlackMatter", "unknown": "미상", "clean": "감염 아님"}
@@ -142,6 +147,88 @@ def collect_patterns():
             rows = [r for r in rows if r["label"] != label]
         print(f"  {label}: {'실패 - ' + errors[label] if label in errors else '완료'}")
     return rows, errors
+
+
+def run_engine(runs):
+    """실행마다 evaluate_engine.py 를 피해 문서 폴더(dataset/sim_<실행 이름>)로 돌리고 summarize_engine.py 로 모은다.
+
+    반환: {실행 이름: 실패 사유}  (비어 있으면 모두 성공)
+    """
+    folder = ROOT / "modules" / "m4_evaluation"
+    env = {**os.environ, "PYTHONUTF8": "1"}
+    jobs = str(max(1, min(4, os.cpu_count() or 1)))
+    failed = {}
+
+    def call(script, *arguments):
+        done = subprocess.run([sys.executable, str(folder / script), *arguments], capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", env=env)
+        lines = [line for line in (done.stdout + done.stderr).splitlines() if line.strip()]
+        return done.returncode == 0, lines
+
+    for run in runs:
+        name = run[0]
+        target = ENGINE_DIR / f"docs_{name}_victims.csv"
+        if target.exists():
+            target.unlink()                                # 이전 실행의 결과가 섞이지 않게 한다
+        ok, lines = call("evaluate_engine.py", "--originals", str(ORIGINALS), "--victims", str(simulator.run_dir(name)),
+                         "--jobs", jobs)
+        if not ok or not target.exists():
+            failed[name] = lines[-1] if lines else "결과 파일이 만들어지지 않음"
+            print(f"  [{name}] 실패 - {failed[name]}")
+        else:
+            print("  " + next((line for line in lines if line.startswith("[")), f"[{name}] 완료"))
+    ok, lines = call("summarize_engine.py")
+    if not ok:
+        failed["summarize_engine.py"] = lines[-1] if lines else "실패"
+        print(f"  요약 실패 - {failed['summarize_engine.py']}")
+    return failed
+
+
+def read_csv(path):
+    if not path.is_file():
+        return []
+    with path.open(encoding="utf-8-sig", newline="") as handle:
+        return list(csv.DictReader(handle))
+
+
+def engine_section(runs, failed):
+    """1-3. 복합 복구: 같은 피해 문서에서 기존 방식과 견준 값 (evaluate_engine.py 가 잰 것)"""
+    family = [r for r in read_csv(ENGINE_DIR / "engine_family.csv") if r["size_group"] == "전체"]
+    rebuilt = {r["family"]: r for r in read_csv(ENGINE_DIR / "engine_rebuild.csv") if r["size_group"] == "전체"}
+    show = lambda value, unit="%": "-" if value in ("", None) else f"{value}{unit}"     # noqa: E731
+    summary = []
+    for run in runs:
+        name = run[0]
+        docs = read_csv(ENGINE_DIR / f"docs_{name}_victims.csv")
+        errors = sum(1 for r in docs if r["error"])
+        for row in [r for r in family if r["family"].startswith(f"{name}_victims")]:
+            built = rebuilt.get(row["family"], {})
+            mode = row["family"][row["family"].index("["):] if "[" in row["family"] else ""
+            summary.append([
+                f"<b>{html.escape(name)}</b>" + (f"<div class='sub'>{html.escape(mode)}</div>" if mode else ""),
+                row["documents"], show(row["B2_elem_mean"]), show(row["E_elem_mean"]), f"<b>{show(row['E_frag_mean'])}</b>",
+                f"{show(row['B2_elem_pooled'])} → {show(row['E_frag_pooled'])}",
+                f"{row['docs_gain_frag']}개", f"{int(row['added_frag_chars']):,}자",
+                f"{row['elements_not_in_truth_final']}개 / {int(row['fragment_chars_wrong']):,}자",
+                show(built.get("strict_zip_rate")), f"{built.get('strict_body_documents', '-')}개",
+                show(built.get("header_from_document_rate")), show(row["final_ms_max"], " ms"),
+                f"<b>{errors}개</b>" if errors else "0개",
+            ])
+    out = ("<h2>1-3. 복합 복구 (목차 + DEFLATE 부분 복구 + 재조립)</h2>"
+           "<p class='note'>위 표와 같은 피해 문서를 engine.recover 로 다시 읽은 결과다 (판별도 도구가 스스로 한다). "
+           "'기존'은 extractor.extract, '최종 (요소)'는 여는 태그부터 닫는 태그까지 확정된 &lt;hp:t&gt; 만 센 값이다. "
+           "<b>'조각 포함'은 손상 구간 뒤에서 읽힌 문자 조각까지 센 별도 지표다. 요소 경계와 본문 안 위치를 확인하지 못한 글자라서 "
+           "위 표의 '제안 방식' 복원율과 더하거나 같은 뜻으로 쓰면 안 된다.</b> "
+           "비율은 문서별 값의 평균, '글자 합산'은 전체 글자 수 기준이다. 재조립본은 ZIP·XML 구조만 자동으로 검사하고 한글에서 열리는지는 확인하지 않는다. "
+           "문서별 값은 results/evaluation/engine/docs_&lt;실행 이름&gt;_victims.csv 에 있다.</p>")
+    if summary:
+        out += table(["실행", "문서", "본문: 기존", "본문: 최종 (요소)", "본문: 조각 포함 (별도 지표)", "글자 합산: 기존 → 조각 포함",
+                      "조각으로 늘어난 문서", "추가 조각 글자", "원본에 없는 것: 요소 / 조각 글자", "재조립 ZIP 통과",
+                      "피해 문서 본문으로 재조립", "header.xml 확보", "처리 시간 최대", "오류"], summary)
+    if failed:
+        out += "<p class='note'><b>실패</b>: " + "; ".join(
+            f"{html.escape(k)} → {html.escape(v)}" for k, v in failed.items()) + "</p>"
+    return out
 
 
 # ---------------------------------------------------------------- HTML 만들기
@@ -289,9 +376,9 @@ def directory_section(rows, runs):
                      "목차로 새로 건진 엔트리"], summary))
 
 
-def build_html(rows, tests, seconds, prows=(), perrors=None, runs=()):
+def build_html(rows, tests, seconds, prows=(), perrors=None, runs=(), engine_html=""):
     parts = [pattern_section(list(prows), perrors or {}), family_section(rows, runs), tail_section(rows, runs),
-             directory_section(rows, runs)]
+             directory_section(rows, runs), engine_html]
 
     # 2. Medusa 간격별 요약
     medusa = [r for r in rows if r["family"] == "medusa"]
@@ -394,7 +481,7 @@ def main():
     if not originals:
         print(f"원본이 없습니다. HWPX 파일을 여기에 넣으세요: {ORIGINALS}")
         return 1
-    print("[1/5] 시뮬레이터로 피해 문서 만들기")
+    print("[1/6] 시뮬레이터로 피해 문서 만들기")
     for run in runs:
         if "--fresh" in args or not list(simulator.run_dir(run[0]).glob("*.hwpx")):
             if not simulator.make_run(run, originals, quiet=True):
@@ -402,27 +489,34 @@ def main():
         else:
             print(f"[{run[0]}] 피해 문서가 이미 있음 (새로 만들려면 --fresh)")
 
-    print("[2/5] 예측, 판별, 판정, 추출, 채점")
+    print("[2/6] 예측, 판별, 판정, 추출, 채점")
     rows = collect(runs)
     if not rows:
         print("피해 문서가 없습니다.")
         return 1
 
     if "--no-patterns" in args:
-        print("[3/5] 패밀리별 비교 생략")
+        print("[3/6] 패밀리별 비교 생략")
         prows, perrors = [], {}
     else:
-        print("[3/5] 패밀리별 복구 상한 예측")
+        print("[3/6] 패밀리별 복구 상한 예측")
         prows, perrors = collect_patterns()
 
+    if "--no-engine" in args:
+        print("[4/6] 복합 복구 평가 생략")
+        engine_html = ""
+    else:
+        print("[4/6] 복합 복구 평가 (목차 + DEFLATE 부분 복구 + 재조립)")
+        engine_html = engine_section(runs, run_engine(runs))
+
     if "--no-tests" in args:
-        print("[4/5] 테스트 생략")
+        print("[5/6] 테스트 생략")
         tests = [(name, None, "실행하지 않음") for name in TESTS]
     else:
-        print("[4/5] 테스트 실행")
+        print("[5/6] 테스트 실행")
         tests = run_tests()
 
-    print("[5/5] 결과 파일 쓰기")
+    print("[6/6] 결과 파일 쓰기")
     out_dir = ROOT / "results"
     out_dir.mkdir(exist_ok=True)
     with (out_dir / "report.csv").open("w", newline="", encoding="utf-8-sig") as handle:
@@ -436,11 +530,14 @@ def main():
             writer.writeheader()
             writer.writerows(prows)
     report = out_dir / "report.html"
-    report.write_text(build_html(rows, tests, time.perf_counter() - started, prows, perrors, runs), encoding="utf-8")
+    report.write_text(build_html(rows, tests, time.perf_counter() - started, prows, perrors, runs, engine_html),
+                      encoding="utf-8")
     print(f"  → {report}")
     print(f"  → {out_dir / 'report.csv'}")
     if prows:
         print(f"  → {out_dir / 'patterns.csv'}")
+    if engine_html:
+        print(f"  → {ENGINE_DIR}")
     if "--no-open" not in args:
         webbrowser.open(report.as_uri())
     return 0
