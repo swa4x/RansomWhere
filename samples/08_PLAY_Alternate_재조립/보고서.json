@@ -1,0 +1,396 @@
+{
+ "문서": "6. 2019년 국제인구이동통계 보도자료.hwpx",
+ "실행": "play_alternate",
+ "선정 기준": "목차 보조 + 재동기화가 적용된 문서 (없으면 본문 온전)",
+ "크기": 3373573,
+ "목차": {
+  "records": 48,
+  "eocd": true,
+  "declared": 48,
+  "located": 34,
+  "complete": 0,
+  "candidates": 0
+ },
+ "실패": [
+  {
+   "name": "mimetype",
+   "reason": "엔트리 전체가 손상 구간"
+  },
+  {
+   "name": "version.xml",
+   "reason": "엔트리 전체가 손상 구간"
+  },
+  {
+   "name": "Contents/header.xml",
+   "reason": "데이터 시작부가 손상 구간 (본문이 아니라 재동기화하지 않음)"
+  },
+  {
+   "name": "BinData/image1.jpg",
+   "reason": "엔트리 전체가 손상 구간"
+  },
+  {
+   "name": "BinData/image2.jpg",
+   "reason": "엔트리 전체가 손상 구간"
+  },
+  {
+   "name": "BinData/image9.bmp",
+   "reason": "데이터 시작부가 손상 구간 (본문이 아니라 재동기화하지 않음)"
+  },
+  {
+   "name": "BinData/image10.bmp",
+   "reason": "데이터 시작부가 손상 구간 (본문이 아니라 재동기화하지 않음)"
+  },
+  {
+   "name": "BinData/image11.bmp",
+   "reason": "데이터 시작부가 손상 구간 (본문이 아니라 재동기화하지 않음)"
+  },
+  {
+   "name": "BinData/image12.bmp",
+   "reason": "데이터 시작부가 손상 구간 (본문이 아니라 재동기화하지 않음)"
+  },
+  {
+   "name": "BinData/image13.bmp",
+   "reason": "데이터 시작부가 손상 구간 (본문이 아니라 재동기화하지 않음)"
+  },
+  {
+   "name": "BinData/image14.bmp",
+   "reason": "데이터 시작부가 손상 구간 (본문이 아니라 재동기화하지 않음)"
+  },
+  {
+   "name": "BinData/image15.bmp",
+   "reason": "데이터 시작부가 손상 구간 (본문이 아니라 재동기화하지 않음)"
+  },
+  {
+   "name": "BinData/image16.bmp",
+   "reason": "데이터 시작부가 손상 구간 (본문이 아니라 재동기화하지 않음)"
+  },
+  {
+   "name": "BinData/image17.bmp",
+   "reason": "데이터 시작부가 손상 구간 (본문이 아니라 재동기화하지 않음)"
+  },
+  {
+   "name": "BinData/image18.bmp",
+   "reason": "데이터 시작부가 손상 구간 (본문이 아니라 재동기화하지 않음)"
+  },
+  {
+   "name": "BinData/image19.bmp",
+   "reason": "데이터 시작부가 손상 구간 (본문이 아니라 재동기화하지 않음)"
+  },
+  {
+   "name": "BinData/image20.bmp",
+   "reason": "데이터 시작부가 손상 구간 (본문이 아니라 재동기화하지 않음)"
+  },
+  {
+   "name": "BinData/image21.bmp",
+   "reason": "데이터 시작부가 손상 구간 (본문이 아니라 재동기화하지 않음)"
+  },
+  {
+   "name": "BinData/image22.bmp",
+   "reason": "데이터 시작부가 손상 구간 (본문이 아니라 재동기화하지 않음)"
+  },
+  {
+   "name": "BinData/image23.bmp",
+   "reason": "데이터 시작부가 손상 구간 (본문이 아니라 재동기화하지 않음)"
+  },
+  {
+   "name": "BinData/image24.bmp",
+   "reason": "데이터 시작부가 손상 구간 (본문이 아니라 재동기화하지 않음)"
+  },
+  {
+   "name": "BinData/image25.bmp",
+   "reason": "데이터 시작부가 손상 구간 (본문이 아니라 재동기화하지 않음)"
+  },
+  {
+   "name": "BinData/image26.bmp",
+   "reason": "데이터 시작부가 손상 구간 (본문이 아니라 재동기화하지 않음)"
+  },
+  {
+   "name": "BinData/image27.bmp",
+   "reason": "데이터 시작부가 손상 구간 (본문이 아니라 재동기화하지 않음)"
+  },
+  {
+   "name": "BinData/image28.bmp",
+   "reason": "데이터 시작부가 손상 구간 (본문이 아니라 재동기화하지 않음)"
+  },
+  {
+   "name": "BinData/image29.bmp",
+   "reason": "데이터 시작부가 손상 구간 (본문이 아니라 재동기화하지 않음)"
+  },
+  {
+   "name": "BinData/image30.bmp",
+   "reason": "데이터 시작부가 손상 구간 (본문이 아니라 재동기화하지 않음)"
+  },
+  {
+   "name": "BinData/image31.bmp",
+   "reason": "데이터 시작부가 손상 구간 (본문이 아니라 재동기화하지 않음)"
+  },
+  {
+   "name": "BinData/image32.bmp",
+   "reason": "데이터 시작부가 손상 구간 (본문이 아니라 재동기화하지 않음)"
+  },
+  {
+   "name": "BinData/image33.bmp",
+   "reason": "데이터 시작부가 손상 구간 (본문이 아니라 재동기화하지 않음)"
+  }
+ ],
+ "재조립": {
+  "strict": {
+   "mode": "strict",
+   "notice": "한글에서 열리는지는 확인하지 않음. source 가 template / generated 인 것은 피해 문서의 내용이 아님.",
+   "entries": [
+    {
+     "name": "mimetype",
+     "size": 19,
+     "source": "template"
+    },
+    {
+     "name": "version.xml",
+     "size": 310,
+     "source": "template"
+    },
+    {
+     "name": "Contents/header.xml",
+     "size": 42159,
+     "source": "template"
+    },
+    {
+     "name": "BinData/image4.bmp",
+     "size": 30414,
+     "source": "recovered"
+    },
+    {
+     "name": "BinData/image5.jpg",
+     "size": 17735,
+     "source": "recovered"
+    },
+    {
+     "name": "BinData/image6.bmp",
+     "size": 79734,
+     "source": "recovered"
+    },
+    {
+     "name": "BinData/image7.bmp",
+     "size": 1360926,
+     "source": "recovered"
+    },
+    {
+     "name": "Contents/content.hpf",
+     "size": 5243,
+     "source": "recovered"
+    },
+    {
+     "name": "Contents/section0.xml",
+     "size": 7846,
+     "source": "template"
+    },
+    {
+     "name": "META-INF/container.rdf",
+     "size": 867,
+     "source": "recovered"
+    },
+    {
+     "name": "META-INF/container.xml",
+     "size": 475,
+     "source": "recovered"
+    },
+    {
+     "name": "META-INF/manifest.xml",
+     "size": 134,
+     "source": "recovered"
+    },
+    {
+     "name": "Preview/PrvImage.png",
+     "size": 47347,
+     "source": "recovered"
+    },
+    {
+     "name": "Preview/PrvText.txt",
+     "size": 2105,
+     "source": "recovered"
+    },
+    {
+     "name": "Scripts/headerScripts.js",
+     "size": 158,
+     "source": "recovered"
+    },
+    {
+     "name": "Scripts/sourceScripts.js",
+     "size": 94,
+     "source": "recovered"
+    },
+    {
+     "name": "settings.xml",
+     "size": 957,
+     "source": "recovered"
+    }
+   ],
+   "skipped": [
+    {
+     "name": "BinData/image8.bmp",
+     "reason": "Partial: 확인되지 않은 바이트가 섞여 넣지 않음"
+    },
+    {
+     "name": "BinData/image3.jpg",
+     "reason": "Partial: 확인되지 않은 바이트가 섞여 넣지 않음"
+    },
+    {
+     "name": "Contents/section0.xml",
+     "reason": "Resync: 확인되지 않은 바이트가 섞여 넣지 않음"
+    }
+   ],
+   "counts": {
+    "recovered": 13,
+    "repaired": 0,
+    "template": 4,
+    "generated": 0
+   },
+   "body_from_document": false,
+   "preview_used": true,
+   "header_from_document": false,
+   "content_hpf_from_document": true,
+   "images_included": 4,
+   "generated_paragraphs": 14,
+   "appendix_resync_elements": 0,
+   "appendix_fragments": 0,
+   "appendix_flow_paragraphs": 0,
+   "manifest_items_added": 0,
+   "style_refs_fixed": 0,
+   "dangling_style_refs": 0,
+   "dangling_image_refs": [],
+   "xml_errors": [],
+   "lost_sections": [
+    "Contents/section0.xml"
+   ],
+   "hancom_open_checked": false
+  },
+  "extended": {
+   "mode": "extended",
+   "notice": "한글에서 열리는지는 확인하지 않음. source 가 template / generated 인 것은 피해 문서의 내용이 아님.",
+   "entries": [
+    {
+     "name": "mimetype",
+     "size": 19,
+     "source": "template"
+    },
+    {
+     "name": "version.xml",
+     "size": 310,
+     "source": "template"
+    },
+    {
+     "name": "Contents/header.xml",
+     "size": 42159,
+     "source": "template"
+    },
+    {
+     "name": "BinData/image4.bmp",
+     "size": 30414,
+     "source": "recovered"
+    },
+    {
+     "name": "BinData/image5.jpg",
+     "size": 17735,
+     "source": "recovered"
+    },
+    {
+     "name": "BinData/image6.bmp",
+     "size": 79734,
+     "source": "recovered"
+    },
+    {
+     "name": "BinData/image7.bmp",
+     "size": 1360926,
+     "source": "recovered"
+    },
+    {
+     "name": "Contents/content.hpf",
+     "size": 5243,
+     "source": "recovered"
+    },
+    {
+     "name": "Contents/section0.xml",
+     "size": 811040,
+     "source": "template"
+    },
+    {
+     "name": "META-INF/container.rdf",
+     "size": 867,
+     "source": "recovered"
+    },
+    {
+     "name": "META-INF/container.xml",
+     "size": 475,
+     "source": "recovered"
+    },
+    {
+     "name": "META-INF/manifest.xml",
+     "size": 134,
+     "source": "recovered"
+    },
+    {
+     "name": "Preview/PrvImage.png",
+     "size": 47347,
+     "source": "recovered"
+    },
+    {
+     "name": "Preview/PrvText.txt",
+     "size": 2105,
+     "source": "recovered"
+    },
+    {
+     "name": "Scripts/headerScripts.js",
+     "size": 158,
+     "source": "recovered"
+    },
+    {
+     "name": "Scripts/sourceScripts.js",
+     "size": 94,
+     "source": "recovered"
+    },
+    {
+     "name": "settings.xml",
+     "size": 957,
+     "source": "recovered"
+    }
+   ],
+   "skipped": [
+    {
+     "name": "BinData/image8.bmp",
+     "reason": "Partial: 확인되지 않은 바이트가 섞여 넣지 않음"
+    },
+    {
+     "name": "BinData/image3.jpg",
+     "reason": "Partial: 확인되지 않은 바이트가 섞여 넣지 않음"
+    },
+    {
+     "name": "Contents/section0.xml",
+     "reason": "Resync: 확인되지 않은 바이트가 섞여 넣지 않음"
+    }
+   ],
+   "counts": {
+    "recovered": 13,
+    "repaired": 0,
+    "template": 4,
+    "generated": 0
+   },
+   "body_from_document": false,
+   "preview_used": true,
+   "header_from_document": false,
+   "content_hpf_from_document": true,
+   "images_included": 4,
+   "generated_paragraphs": 5433,
+   "appendix_resync_elements": 4,
+   "appendix_fragments": 3483,
+   "appendix_flow_paragraphs": 5417,
+   "manifest_items_added": 0,
+   "style_refs_fixed": 0,
+   "dangling_style_refs": 0,
+   "dangling_image_refs": [],
+   "xml_errors": [],
+   "lost_sections": [
+    "Contents/section0.xml"
+   ],
+   "hancom_open_checked": false
+  }
+ }
+}
