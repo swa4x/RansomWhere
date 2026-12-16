@@ -5,3 +5,5 @@ __pycache__/
 input/
 .vscode/
 *.zip
+samples/
+prof_tmp/
