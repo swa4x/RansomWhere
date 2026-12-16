@@ -1,0 +1,608 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HWPX : Recovery</title>
+<style>
+  :root {
+    --bg: #0d0d0d; --panel: #171717; --panel2: #111; --line: #2a2a2a; --text: #f2f2f2; --dim: #8b8b8b;
+    --lime: #c3f55f; --red: #ff7a6b; --amber: #f5c95f;
+    --mono: ui-monospace, "Cascadia Mono", Consolas, "D2Coding", monospace;
+    --sans: "Pretendard", "Noto Sans KR", "Malgun Gothic", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 var(--sans); display: flex; flex-direction: column; }
+  button, select, input { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  button:focus-visible, select:focus-visible, input:focus-visible, li:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; }
+
+  header { display: flex; align-items: center; gap: 12px; padding: 10px 24px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .brand { font: 700 24px/1 Georgia, "Times New Roman", serif; }
+  .brand small { font: 500 12px var(--sans); letter-spacing: .22em; color: var(--dim); margin-left: 12px; }
+  .modes { display: flex; gap: 4px; margin-left: 20px; }
+  .modes button { background: none; border: 1px solid transparent; border-radius: 999px; padding: 6px 14px; color: var(--dim); }
+  .modes button[aria-pressed=true] { border-color: var(--line); color: var(--text); background: var(--panel); }
+  .spacer { flex: 1; }
+  .pill { border: 1px solid var(--line); background: var(--panel2); border-radius: 999px; padding: 9px 18px; font-weight: 700; }
+  .pill.go { background: var(--lime); color: #111; border-color: var(--lime); }
+  .pill:disabled { opacity: .4; cursor: default; }
+  select.pill { font-weight: 500; padding-right: 10px; }
+  #picked { color: var(--dim); font-size: 13px; }
+
+  .layout { flex: 1; display: grid; grid-template-columns: 400px 1fr; min-height: 0; }
+  aside { border-right: 1px solid var(--line); padding: 22px 0 0; display: flex; flex-direction: column; min-height: 0; }
+  aside .pad { padding: 0 20px; }
+  .eyebrow { font: 700 13px Georgia, serif; color: var(--dim); }
+  h2 { margin: 2px 0 14px; font-size: 18px; }
+  #search { width: 100%; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 11px 14px; }
+  .chips { display: flex; gap: 8px; margin: 12px 0 16px; flex-wrap: wrap; }
+  .chips button { background: none; border: 1px solid var(--line); border-radius: 999px; padding: 3px 12px; font-size: 13px; }
+  .chips button[aria-pressed=true] { background: var(--text); color: #111; border-color: var(--text); font-weight: 700; }
+  #list { list-style: none; margin: 0; padding: 8px; border-top: 1px solid var(--line); overflow: auto; flex: 1; }
+  #list li { display: flex; align-items: center; gap: 10px; padding: 11px 12px; border: 1px solid transparent; border-radius: 10px; cursor: pointer; }
+  #list li:hover { background: var(--panel); }
+  #list li[aria-selected=true] { border-color: var(--line); background: var(--panel); }
+  #list .no { font: 12px var(--mono); color: var(--dim); }
+  #list .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+  #list .fam { font-size: 12px; color: var(--dim); white-space: nowrap; }
+
+  main { padding: 24px; overflow: auto; min-width: 0; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 24px; margin-bottom: 20px; }
+  .summary { display: grid; grid-template-columns: 150px 1fr; gap: 28px; align-items: center; }
+  .ring { width: 146px; height: 146px; border-radius: 50%; display: grid; place-items: center;
+          background: conic-gradient(var(--lime) calc(var(--p, 0) * 1%), #2a2a2a 0); }
+  .ring div { width: 130px; height: 130px; border-radius: 50%; background: var(--panel); display: grid; place-items: center; text-align: center; }
+  .ring b { font-size: 38px; color: var(--lime); line-height: 1; display: block; }
+  .ring span { color: var(--dim); font-size: 13px; }
+  #status { border: 1px solid #55702a; border-radius: 12px; padding: 12px 18px; margin-bottom: 14px; font-weight: 600; }
+  #status::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--lime); margin-right: 12px; }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .stat { background: var(--panel2); border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; }
+  .stat span { font-size: 12px; font-weight: 700; color: var(--lime); }
+  .stat.bad span { color: var(--red); }
+  .stat b { display: block; font-size: 26px; }
+
+  .badge { border: 1px solid; border-radius: 999px; padding: 1px 10px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+  .badge.done { color: var(--lime); } .badge.failed { color: var(--red); } .badge.wait { color: var(--dim); }
+  .badge.amber { color: var(--amber); }
+  .title { display: flex; align-items: center; gap: 14px; margin-bottom: 18px; }
+  .title .num { width: 42px; height: 42px; border-radius: 50%; background: var(--lime); color: #111; display: grid; place-items: center; font: 700 14px Georgia, serif; flex: none; }
+  .title h3 { margin: 0; font-size: 19px; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+
+  /* 정보 칸 */
+  .info { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
+  .title + .info { margin-bottom: 18px; }
+  .cell { background: var(--panel2); border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; min-width: 0; }
+  .cell .k { font-size: 12px; font-weight: 700; color: var(--dim); margin-bottom: 4px; }
+  .cell .v { font-size: 17px; font-weight: 700; overflow-wrap: anywhere; }
+  .cell .s { font-size: 12px; color: var(--dim); margin-top: 4px; overflow-wrap: anywhere; }
+  .cell .v.big { font-size: 30px; line-height: 1.1; }
+  .v.o { color: var(--lime); } .v.x { color: var(--red); } .v.q { color: var(--amber); }
+  .hashes { background: var(--panel2); border: 1px solid var(--line); border-radius: 12px; padding: 6px 16px; margin-bottom: 12px; }
+  .hashes .cap { font-size: 12px; color: var(--dim); padding: 6px 0 2px; }
+  .hash { display: grid; grid-template-columns: 70px 1fr auto; gap: 12px; align-items: center; padding: 7px 0; border-top: 1px solid var(--line); }
+  .hash:first-of-type { border-top: 0; }
+  .hash .k { font-size: 12px; font-weight: 700; color: var(--dim); }
+  .hash code { font: 13px var(--mono); overflow-wrap: anywhere; }
+  .copy { background: none; border: 1px solid var(--line); border-radius: 999px; padding: 2px 12px; font-size: 12px; color: var(--dim); }
+  .note { font-size: 13px; color: var(--amber); margin: -4px 0 16px; }
+
+  .tabs { display: flex; gap: 6px; overflow-x: auto; border-bottom: 1px solid var(--line); margin: 0 -24px 16px; padding: 0 24px; }
+  .tabs button { white-space: nowrap; background: none; border: 0; border-bottom: 2px solid transparent; padding: 10px 18px; font-weight: 700; letter-spacing: .08em; color: var(--dim); }
+  .tabs button[aria-selected=true] { color: var(--lime); border-color: var(--lime); }
+  pre { margin: 0; background: var(--panel2); border: 1px solid var(--line); border-radius: 12px; padding: 18px; font: 13px/1.6 var(--mono);
+        white-space: pre; overflow: auto; max-height: 60vh; min-height: 160px; }
+  pre.wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
+  pre.err { color: var(--red); border-color: #6b2c26; white-space: pre-wrap; }
+  .empty { color: var(--dim); text-align: center; padding: 60px 0; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--dim); font-size: 12px; white-space: nowrap; }
+  td code { font: 12px var(--mono); overflow-wrap: anywhere; color: var(--dim); }
+  td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  a { color: var(--lime); }
+  .scroll { overflow-x: auto; }
+  /* 결과 탭 안의 부품 */
+  h4 { margin: 26px 0 12px; font-size: 15px; display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  .pane > h4:first-child { margin-top: 4px; }
+  h4 small { font-size: 12px; font-weight: 500; color: var(--dim); }
+  .hint { font-size: 12px; color: var(--dim); margin: 8px 0 0; }
+  .empty.small { padding: 22px 0; border: 1px dashed var(--line); border-radius: 12px; font-size: 13px; }
+  .info.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .warn { color: var(--amber); }
+  .seg.enc { background: #ff6b5c; } .seg.ok { background: var(--lime); } .seg.part { background: var(--amber); }
+  .seg.unk { background: #7d7d7d; } .seg.dir { background: #6cb6ff; } .seg.tail { background: #b58cff; }
+  .seg.foot { background: repeating-linear-gradient(45deg, #b58cff 0 4px, #5d4a85 4px 8px); }
+  .map { display: grid; grid-template-columns: 92px 1fr; gap: 6px 12px; align-items: center; }
+  .lane-name { font-size: 12px; font-weight: 700; color: var(--dim); }
+  .lane { position: relative; height: 34px; background: #232323; border-radius: 6px; overflow: hidden; }
+  .lane.none { display: grid; place-items: center; font-size: 12px; color: var(--dim); }
+  .lane .seg { position: absolute; top: 0; bottom: 0; min-width: 3px; box-shadow: inset -1px 0 0 rgba(0, 0, 0, .55); }
+  .lane .seg:hover, .lane .seg:focus { outline: 2px solid #fff; outline-offset: -2px; z-index: 1; }
+  .axis { display: flex; justify-content: space-between; font: 11px var(--mono); color: var(--dim); }
+  .readout { margin: 8px 0 0 104px; font: 12px var(--mono); min-height: 18px; overflow-wrap: anywhere; }
+  .legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; color: var(--dim); margin-top: 8px; }
+  .map + .readout + .legend { margin-left: 104px; }
+  .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+  .stack { display: flex; height: 14px; border-radius: 7px; overflow: hidden; background: #232323; gap: 2px; }
+  .stack .seg { min-width: 3px; }
+  .thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; margin-top: 14px; }
+  figure { margin: 0; background: var(--panel2); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  figure img, .noimg { display: block; width: 100%; height: 110px; object-fit: contain; background: #232323; }
+  .noimg { display: grid; place-items: center; font-size: 12px; color: var(--dim); }
+  figcaption { padding: 8px 10px; font-size: 12px; display: grid; gap: 2px; }
+  figcaption b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  figcaption span { color: var(--dim); } figcaption span.warn { color: var(--amber); }
+  .bars { display: grid; grid-template-columns: 120px 1fr 170px; gap: 10px 14px; align-items: center; margin-bottom: 14px; }
+  .bar-name { font-size: 13px; font-weight: 600; } .bar-value { font: 13px var(--mono); }
+  .track { height: 18px; background: #232323; border-radius: 4px; overflow: hidden; }
+  .fill { height: 100%; background: #8a8a8a; border-radius: 0 4px 4px 0; } .fill.main { background: var(--lime); }
+  th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .state { border-radius: 999px; padding: 1px 10px; font-size: 12px; font-weight: 700; white-space: nowrap; border: 1px solid; }
+  .state.ok { color: var(--lime); } .state.part { color: var(--amber); } .state.enc { color: var(--red); } .state.unk { color: var(--dim); }
+  .sources { margin: 0; padding-left: 18px; font-size: 13px; } .sources li { margin: 4px 0; overflow-wrap: anywhere; }
+  .k2 { font-size: 12px; font-weight: 700; color: var(--dim); margin: 16px 0 8px; }
+  .tags { display: flex; gap: 8px; flex-wrap: wrap; }
+  .tags code { font: 12px var(--mono); border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; }
+  .rb ul { margin: 12px 0 14px; padding-left: 18px; font-size: 13px; color: #cfcfcf; } .rb li { margin: 3px 0; }
+  a.dl { display: inline-block; text-decoration: none; font-size: 13px; overflow-wrap: anywhere; }
+  @media (max-width: 1100px) { .info.two { grid-template-columns: 1fr; } .bars { grid-template-columns: 1fr; gap: 4px; } }
+  [hidden] { display: none !important; }
+  @media (max-width: 1100px) { .layout { grid-template-columns: 1fr; } aside { border-right: 0; max-height: 260px; }
+    .info { grid-template-columns: repeat(2, minmax(0, 1fr)); } .stats { grid-template-columns: repeat(2, 1fr); } .summary { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">HWPX : Recovery<small>RANSOMWHERE</small></div>
+  <div class="modes" role="group" aria-label="화면">
+    <button id="mode-recover" aria-pressed="true">복구</button>
+    <button id="mode-sim" aria-pressed="false">시뮬레이터</button>
+  </div>
+  <div class="spacer"></div>
+  <span id="picked">선택한 파일 없음</span>
+  <select id="run" class="pill" aria-label="원본을 손상시킬 때 쓸 계열" title="원본(정상 HWPX)을 올렸을 때 손상에 쓸 계열"></select>
+  <button id="pick" class="pill">파일 선택</button>
+  <button id="go" class="pill go" disabled>복구</button>
+  <input id="file" type="file" multiple hidden>
+</header>
+
+<div class="layout" id="view-recover">
+  <aside>
+    <div class="pad">
+      <div class="eyebrow">Files</div>
+      <h2>파일 목록</h2>
+      <input id="search" type="search" placeholder="파일 이름 검색" aria-label="파일 이름 검색">
+      <div class="chips" id="chips" role="group" aria-label="상태로 거르기"></div>
+    </div>
+    <ul id="list" role="listbox" aria-label="파일"></ul>
+  </aside>
+  <main>
+    <section class="card summary">
+      <div class="ring" id="ring"><div><p style="margin:0"><b id="ring-done">0</b><span id="ring-total">/ 0</span></p></div></div>
+      <div>
+        <div id="status" role="status">HWPX 파일을 고르고 [복구]를 누르세요. 피해 문서도, 원본도 올릴 수 있습니다.</div>
+        <div class="stats">
+          <div class="stat"><span>전체</span><b id="st-total">0</b></div>
+          <div class="stat"><span>완료</span><b id="st-done">0</b></div>
+          <div class="stat bad"><span>실패</span><b id="st-failed">0</b></div>
+          <div class="stat"><span>남은 파일</span><b id="st-left">0</b></div>
+        </div>
+      </div>
+    </section>
+    <section class="card" id="detail"><div class="empty">왼쪽 목록에서 파일을 고르면 결과가 여기에 나옵니다.</div></section>
+  </main>
+</div>
+
+<div id="view-sim" hidden>
+  <main>
+    <section class="card">
+      <div id="sim-status" role="status" style="font-weight:600;margin-bottom:14px">정상 HWPX 를 고르고 [손상]을 누르면, 고른 계열의 규칙으로 암호화한 피해 문서를 만듭니다 (실제 랜섬웨어 피해 파일이 아닙니다).</div>
+      <div class="scroll" id="sim-table"></div>
+    </section>
+  </main>
+</div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+function el(tag, props, ...kids) {                     // 글자는 항상 textContent 로 넣는다 (파일 이름에 태그가 있어도 안전)
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (k === "class") node.className = v; else if (k in node) node[k] = v; else node.setAttribute(k, v);
+  }
+  for (const kid of kids) if (kid != null) node.append(kid);
+  return node;
+}
+const LABEL = { queued: "대기", running: "진행 중", done: "완료", failed: "실패" };
+const state = { mode: "recover", picked: [], jobId: null, files: [], selected: null, filter: "all", tab: "overview", cache: {}, timer: null };
+
+// ---------------------------------------------------------------- 머리말
+async function loadRuns() {
+  try {
+    const data = await (await fetch("/api/runs")).json();
+    for (const run of data.runs) $("run").append(el("option", { value: run.name, textContent: `${run.family} · ${run.name}` }));
+    $("run").value = data.default;
+  } catch { $("run").append(el("option", { value: "medusa_v4", textContent: "Medusa · medusa_v4" })); }
+}
+function setMode(mode) {
+  state.mode = mode;
+  $("mode-recover").setAttribute("aria-pressed", mode === "recover");
+  $("mode-sim").setAttribute("aria-pressed", mode === "sim");
+  $("view-recover").hidden = mode !== "recover";
+  $("view-sim").hidden = mode !== "sim";
+  $("go").textContent = mode === "recover" ? "복구" : "손상";
+}
+$("mode-recover").onclick = () => setMode("recover");
+$("mode-sim").onclick = () => setMode("sim");
+$("pick").onclick = () => $("file").click();
+$("file").onchange = () => {
+  state.picked = [...$("file").files];
+  $("picked").textContent = state.picked.length ? `${state.picked.length}개 선택됨` : "선택한 파일 없음";
+  $("go").disabled = !state.picked.length;
+};
+$("go").onclick = () => (state.mode === "recover" ? startJob() : simulate());
+
+function form() {
+  const body = new FormData();
+  for (const file of state.picked) body.append("files", file, file.name);
+  return body;
+}
+async function failText(response) {
+  try { return (await response.json()).detail || response.statusText; } catch { return response.statusText; }
+}
+
+// ---------------------------------------------------------------- 복구
+async function startJob() {
+  $("go").disabled = true;
+  $("status").textContent = "올리는 중…";
+  try {
+    const response = await fetch("/api/jobs?run=" + encodeURIComponent($("run").value), { method: "POST", body: form() });
+    if (!response.ok) throw new Error(await failText(response));
+    const job = await response.json();
+    Object.assign(state, { jobId: job.job_id, files: [], selected: null, cache: {} });
+    $("detail").replaceChildren(el("div", { class: "empty", textContent: "복구하는 중…" }));
+    clearInterval(state.timer);
+    state.timer = setInterval(poll, 700);
+    poll();
+  } catch (error) { $("status").textContent = "시작하지 못했습니다: " + error.message; }
+  $("go").disabled = !state.picked.length;
+}
+async function poll() {
+  const response = await fetch(`/api/jobs/${state.jobId}`);
+  if (!response.ok) { clearInterval(state.timer); $("status").textContent = "작업을 찾을 수 없습니다 (서버가 다시 시작됐을 수 있음)."; return; }
+  const job = await response.json();
+  state.files = job.files;
+  const done = job.files.filter(f => f.status === "done").length, failed = job.files.filter(f => f.status === "failed").length;
+  $("ring").style.setProperty("--p", job.total ? job.done * 100 / job.total : 0);
+  $("ring-done").textContent = job.done; $("ring-total").textContent = "/ " + job.total;
+  $("st-total").textContent = job.total; $("st-done").textContent = done; $("st-failed").textContent = failed; $("st-left").textContent = job.total - job.done;
+  const finished = job.done === job.total;
+  $("status").textContent = finished ? `복구가 끝났습니다. 완료 ${done}개, 실패 ${failed}개.` : `복구하는 중… ${job.done} / ${job.total}`;
+  if (finished) clearInterval(state.timer);
+  renderList();
+  if (state.selected == null && job.files.some(f => f.status === "done" || f.status === "failed"))
+    select(job.files.findIndex(f => f.status === "done" || f.status === "failed"));
+}
+function renderList() {
+  const groups = { all: () => true, done: f => f.status === "done", failed: f => f.status === "failed", wait: f => f.status === "queued" || f.status === "running" };
+  const names = { all: "전체", done: "완료", failed: "실패", wait: "진행·대기" };
+  $("chips").replaceChildren(...Object.keys(groups).map(key => el("button", {
+    textContent: `${names[key]} ${state.files.filter(groups[key]).length}`, "aria-pressed": String(state.filter === key),
+    onclick: () => { state.filter = key; renderList(); } })));
+  const word = $("search").value.trim().toLowerCase();
+  const rows = state.files.map((f, i) => [f, i]).filter(([f]) => groups[state.filter](f) && f.name.toLowerCase().includes(word));
+  $("list").replaceChildren(...rows.map(([f, i]) => el("li", {
+      role: "option", tabIndex: 0, "aria-selected": String(i === state.selected), title: f.name,
+      onclick: () => select(i), onkeydown: e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(i); } } },
+    el("span", { class: "no", textContent: String(i + 1).padStart(3, "0") }),
+    el("span", { class: "name", textContent: f.name }),
+    f.family ? el("span", { class: "fam", textContent: `${f.family} · ${f.intermittent}` }) : null,
+    el("span", { class: "badge " + (f.status === "done" ? "done" : f.status === "failed" ? "failed" : "wait"), textContent: LABEL[f.status] || f.status }))));
+  if (!rows.length) $("list").append(el("li", { class: "empty", textContent: state.files.length ? "해당하는 파일이 없습니다." : "아직 파일이 없습니다." }));
+}
+$("search").oninput = renderList;
+
+async function select(index) {
+  state.selected = index;
+  renderList();
+  const status = state.files[index].status;
+  if (status !== "done" && status !== "failed") {
+    $("detail").replaceChildren(el("div", { class: "empty", textContent: "아직 처리 중입니다." }));
+    return;
+  }
+  if (!state.cache[index]) state.cache[index] = await (await fetch(`/api/jobs/${state.jobId}/files/${index}`)).json();
+  if (state.selected === index) renderDetail(index, state.cache[index]);
+}
+
+// ---------------------------------------------------------------- 정보 칸
+function cell(key, value, sub, valueClass) {
+  return el("div", { class: "cell" }, el("div", { class: "k", textContent: key }),
+    el("div", { class: "v " + (valueClass || ""), textContent: value }), sub ? el("div", { class: "s", textContent: sub }) : null);
+}
+function copyButton(text) {
+  const button = el("button", { class: "copy", textContent: "복사" });
+  button.onclick = async () => {
+    try { await navigator.clipboard.writeText(text); button.textContent = "복사됨"; } catch { button.textContent = "복사 실패"; }
+    setTimeout(() => (button.textContent = "복사"), 1200);
+  };
+  return button;
+}
+function hashBox(caption, hashes) {
+  return el("div", { class: "hashes" }, el("div", { class: "cap", textContent: caption }),
+    ...[["MD5", "md5"], ["SHA1", "sha1"], ["SHA256", "sha256"]].map(([label, key]) =>
+      el("div", { class: "hash" }, el("span", { class: "k", textContent: label }), el("code", { textContent: hashes[key] }), copyButton(hashes[key]))));
+}
+function infoBlock(info) {
+  const enc = info.encryption;
+  const mark = { O: "o", X: "x", "?": "q" }[info.intermittent] || "";
+  const family = cell("랜섬웨어 계열", info.family,
+    [info.confidence && "판별: " + info.confidence, info.simulated && `시뮬레이터가 쓴 계열: ${info.simulated_family} (${info.run})`].filter(Boolean).join(" · "));
+  const ext = cell("파일 확장자", info.extension,
+    [info.appended_extension && ".hwpx 뒤에 덧붙은 확장자", info.zip_signature ? "맨 앞 ZIP 표시(PK) 남아 있음" : "맨 앞 ZIP 표시(PK) 없음 (앞부분 암호화)"].filter(Boolean).join(" · "));
+  const method = cell("파일 암호화 방식", enc.cipher,
+    [enc.key_wrap && "키: " + enc.key_wrap, enc.mode && "모드: " + enc.mode, "계열의 알려진 방식 (파일에서 읽은 값 아님)",
+     enc.simulated_cipher && `이 파일의 암호문은 시뮬레이터가 ${enc.simulated_cipher} 로 만듦`].filter(Boolean).join(" · "));
+  const inter = cell("간헐 암호화 여부", info.intermittent, info.intermittent_reason, "big " + mark);
+  const nodes = [el("div", { class: "info" }, family, ext, method, inter)];
+  if (info.note) nodes.push(el("div", { class: "note", textContent: "주의: " + info.note }));
+  return nodes;
+}
+function hashBlocks(info) {
+  if (!info) return [];
+  const nodes = [heading("해시"), hashBox(info.simulated ? "올린 원본 파일의 해시" : "올린 파일의 해시", info.hashes)];
+  if (info.victim_hashes) nodes.push(hashBox("시뮬레이터가 만든 피해 문서의 해시", info.victim_hashes));
+  return nodes;
+}
+
+// ---------------------------------------------------------------- 결과 화면의 부품
+const num = value => (value == null ? "-" : Number(value).toLocaleString("ko-KR"));
+function bytes(value) {
+  if (value == null) return "-";
+  if (value < 1024) return `${value} B`;
+  if (value < 1048576) return `${(value / 1024).toFixed(1)} KB`;
+  return `${(value / 1048576).toFixed(2)} MB`;
+}
+const percent = (part, whole) => (whole ? Math.round(part * 1000 / whole) / 10 : null);
+const STATE_CLASS = { "정상": "ok", "부분손상": "part", "암호화": "enc", "판정불가": "unk" };
+function heading(text, sub) {
+  return el("h4", null, text, sub ? el("small", { textContent: sub }) : null);
+}
+function tile(key, value, sub) {
+  return el("div", { class: "cell" }, el("div", { class: "k", textContent: key }), el("div", { class: "v", textContent: value }),
+    sub ? el("div", { class: "s", textContent: sub }) : null);
+}
+function table(head, rows, numeric = []) {
+  return el("div", { class: "scroll" }, el("table", null,
+    el("thead", null, el("tr", null, ...head.map((h, i) => el("th", { textContent: h, class: numeric.includes(i) ? "num" : "" })))),
+    el("tbody", null, ...rows.map(row => el("tr", null, ...row.map((value, i) =>
+      el("td", { class: numeric.includes(i) ? "num" : "" }, value instanceof Node ? value : String(value ?? "-"))))))));
+}
+const stateBadge = state => el("span", { class: "state " + (STATE_CLASS[state] || "unk"), textContent: state });
+
+// 1. 암호화 구간 지도
+function mapBlock(map) {
+  const total = map.file_size || 1;
+  const readout = el("div", { class: "readout", textContent: "막대 위에 마우스를 올리거나 Tab 으로 옮기면 위치와 상태가 여기에 나옵니다." });
+  const piece = (cls, start, end, text) => {
+    const node = el("div", { class: "seg " + cls, tabIndex: 0, title: text });
+    node.style.left = (start * 100 / total) + "%";
+    node.style.width = (Math.max(0, end - start) * 100 / total) + "%";
+    node.onmouseenter = node.onfocus = () => (readout.textContent = text);
+    return node;
+  };
+  const span = (start, end) => `${num(start)} ~ ${num(end)} (${bytes(end - start)})`;
+  const cipher = el("div", { class: "lane" });
+  for (const [start, end] of map.ranges || []) cipher.append(piece("enc", start, Math.min(end, total), `암호화 구간 · ${span(start, end)}`));
+  const layout = el("div", { class: "lane" });
+  for (const e of map.entries)
+    layout.append(piece(STATE_CLASS[e.state] || "unk", e.start, Math.max(e.end, e.start), `${e.name} · ${e.state}${e.from_directory ? " (헤더가 암호화돼 목차로만 앎)" : ""} · ${span(e.start, e.end)}`));
+  if (map.directory) layout.append(piece("dir", map.directory[0], map.directory[1], `목차(중앙 디렉터리) · ${span(map.directory[0], map.directory[1])}`));
+  if (map.content_end < total) layout.append(piece("foot", map.content_end, total, `랜섬웨어 푸터 · ${span(map.content_end, total)}`));
+  const legend = el("div", { class: "legend" }, ...[["enc", "암호화"], ["ok", "정상"], ["part", "부분손상"], ["unk", "판정불가"], ["dir", "목차"], ["foot", "푸터"]]
+    .map(([cls, text]) => el("span", null, el("i", { class: "seg " + cls }), text)));
+  return [heading("암호화 구간 지도", `파일 전체 ${num(total)} B`),
+    el("div", { class: "map" },
+      el("div", { class: "lane-name", textContent: "암호화 구간" }), map.ranges ? cipher : el("div", { class: "lane none", textContent: "암호화 구간을 알 수 없는 문서입니다 (CRC 가 맞는 엔트리만 건짐)" }),
+      el("div", { class: "lane-name", textContent: "파일 구조" }), layout,
+      el("div"), el("div", { class: "axis" }, el("span", { textContent: "0" }), el("span", { textContent: num(total) + " B" }))),
+    readout, legend,
+    el("p", { class: "hint", textContent: "두 줄은 같은 축입니다. 위 줄의 암호화 구간과 겹치는 엔트리가 깨진 엔트리입니다. 아래 줄의 빈 곳은 헤더가 암호화돼 무엇인지 찾지 못한 영역입니다. 아주 짧은 구간은 보이도록 최소 폭으로 그립니다." })];
+}
+
+// 4. 복구량 요약
+function recoveryBlock(r, base) {
+  const other = r.text_chars - r.verified_chars - r.tail_chars;
+  const nodes = [heading("복구량 요약"), el("div", { class: "info" },
+    tile("본문", `${num(r.text_chars)}자`, `문단 ${num(r.paragraphs)}개`),
+    tile("미리보기 글", `${num(r.preview_chars)}자`, r.preview_chars ? "Preview/PrvText.txt (CRC 확인)" : "얻지 못함"),
+    tile("건진 엔트리", `${num(r.items_complete + r.items_partial)}개`, `온전 ${r.items_complete} · 앞부분만 ${r.items_partial}`),
+    tile("이미지", `${num(r.images_complete + r.images_partial)}개`, `온전 ${r.images_complete} · 앞부분만 ${r.images_partial}`))];
+  if (r.text_chars) {
+    const parts = [["ok", "검증된 글자 (CRC 가 맞는 section)", r.verified_chars], ["part", "앞부분만 건진 section 의 글자", other], ["tail", "잘린 끝 조각 (문장이 중간에서 끊김)", r.tail_chars]];
+    const bar = el("div", { class: "stack", role: "img", "aria-label": parts.map(([, text, n]) => `${text} ${num(n)}자`).join(", ") });
+    for (const [cls, text, count] of parts) if (count > 0) { const s = el("div", { class: "seg " + cls, title: `${text} ${num(count)}자` }); s.style.width = (count * 100 / r.text_chars) + "%"; bar.append(s); }
+    nodes.push(bar, el("div", { class: "legend" }, ...parts.map(([cls, text, count]) => el("span", null, el("i", { class: "seg " + cls }), `${text} ${num(count)}자`))));
+  }
+  if (r.images.length) {
+    nodes.push(el("div", { class: "thumbs" }, ...r.images.map((image, i) => {
+      const picture = el("img", { src: `${base}/images/${i}`, alt: image.name, loading: "lazy" });
+      picture.onerror = () => picture.replaceWith(el("div", { class: "noimg", textContent: "미리볼 수 없음" }));
+      return el("figure", null, el("a", { href: `${base}/images/${i}`, target: "_blank", rel: "noopener" }, picture),
+        el("figcaption", null, el("b", { textContent: image.name.split("/").pop() }),
+          el("span", { class: image.status === "complete" ? "" : "warn", textContent: image.status === "complete" ? `온전 · ${bytes(image.size)}` : `앞부분만 · ${bytes(image.size)} / ${bytes(image.original_size)}` })));
+    })));
+  }
+  return nodes;
+}
+
+// 5. 복원율 그래프
+function metricsBlock(m) {
+  const rows = [["일반 ZIP 도구", m.matched.standard_zip, ""], ["온전한 엔트리만", m.matched.intact_only, ""], ["제안 방식", m.matched.proposed, "main"]];
+  const chart = el("div", { class: "bars" });
+  for (const [name, count, cls] of rows) {
+    const value = percent(count, m.text_chars), fill = el("div", { class: "fill " + cls });
+    fill.style.width = (value || 0) + "%";
+    chart.append(el("div", { class: "bar-name", textContent: name }), el("div", { class: "track" }, fill),
+      el("div", { class: "bar-value", textContent: value == null ? "-" : `${value.toFixed(1)}%  (${num(count)}자)` }));
+  }
+  return [heading("복원율", `원본과 비교 · 원본 본문 ${num(m.text_chars)}자`), chart,
+    el("div", { class: "info" },
+      tile("엔트리 복구율", percent(m.entries_complete, m.entries) == null ? "-" : percent(m.entries_complete, m.entries) + "%", `온전히 건진 ${m.entries_complete}개 / 원본 ${m.entries}개`),
+      tile("이미지 복구율", percent(m.images_complete, m.images) == null ? "-" : percent(m.images_complete, m.images) + "%", `온전히 건진 ${m.images_complete}개 / 원본 ${m.images}개`),
+      tile("원본과 다른 글자", `${num(m.wrong_chars)}자`, "0 이어야 함"))];
+}
+
+// 2. 엔트리 판정표
+function entriesBlock(file) {
+  const s = file.entry_summary, crc = { true: "일치", false: "불일치" };
+  const nodes = [heading("엔트리 판정표", Object.entries(s.counts).map(([state, count]) => `${state} ${count}`).join(" · "))];
+  nodes.push(file.entries.length ? table(["상태", "이름", "CRC", "헤더 위치", "압축 크기", "원본 크기", "건진 크기", "비고"],
+    file.entries.map(e => [stateBadge(e.state), e.name, crc[e.crc_ok] || "-", num(e.header_offset), num(e.compressed_size), num(e.original_size),
+      e.original_size ? `${num(e.recovered)} (${percent(e.recovered, e.original_size)}%)` : num(e.recovered), e.from_directory ? "목차로 찾음" : ""]), [3, 4, 5, 6])
+    : el("div", { class: "empty small", textContent: "헤더가 남아 있는 엔트리를 하나도 찾지 못했습니다." }));
+  nodes.push(heading("잃은 것", s.directory_total == null ? "" : `목차 기준 원래 엔트리 ${s.directory_total}개`));
+  if (s.directory_total == null)
+    nodes.push(el("div", { class: "empty small", textContent: "목차를 읽지 못했습니다 (암호화됐거나 없음). 원래 엔트리가 몇 개였는지, 무엇을 잃었는지 알 수 없습니다." }));
+  else if (!file.lost.length)
+    nodes.push(el("div", { class: "empty small", textContent: "목차에만 있고 건지지 못한 엔트리는 없습니다." }));
+  else
+    nodes.push(el("p", { class: "hint", textContent: "헤더가 암호화돼 목차로만 이름과 크기를 아는 엔트리입니다." }),
+      table(["상태", "이름", "헤더 위치", "압축 크기", "원본 크기"], file.lost.map(e => [stateBadge(e.state), e.name, num(e.header_offset), num(e.compressed_size), num(e.original_size)]), [2, 3, 4]));
+  return nodes;
+}
+
+// 3. 판별 근거  +  7. 규칙의 출처와 가정
+function evidenceBlock(file) {
+  const ev = file.evidence, rules = file.rules, nodes = [];
+  if (!ev) return [el("div", { class: "empty small", textContent: "감염 흔적이 없어 판별 근거가 없습니다." })];
+  nodes.push(heading("판별 근거", `${file.info.family} · ${ev.confidence}`), el("div", { class: "info" },
+    tile("모드", ev.mode || "-", ev.pattern ? "패턴 " + ev.pattern : "구간을 계산하지 못함"),
+    tile("원본 크기", ev.original_size == null ? "알 수 없음" : num(ev.original_size) + " B", `내용 끝 ${num(ev.content_end)}`),
+    tile("푸터 길이", ev.footer_size == null ? "알 수 없음" : num(ev.footer_size) + " B", ev.marker ? "표식 " + ev.marker : ""),
+    tile("암호화 구간", ev.ranges_count == null ? "알 수 없음" : `${num(ev.ranges_count)}개`, ev.ranges_count == null ? "CRC 가 맞는 엔트리만 건짐" : `${num(ev.encrypted_bytes)} B${ev.full ? " · 전체 암호화" : ""}`)));
+  if (ev.medusa) {
+    const m = ev.medusa;
+    nodes.push(el("p", { class: "hint", textContent: `Medusa 간격: 사용 ${m.interval} · 크기 표 ${m.table_interval} · 푸터 ${m.footer_interval ?? "-"} · 출처 ${m.interval_source}`
+      + (m.interval !== m.table_interval ? " — 표 값과 달라 변종일 수 있음" : "") }));
+  }
+  if (ev.candidates.length) {
+    nodes.push(heading("후보 비교", `증거로 쓴 엔트리 ${num(ev.evidence)}개 · 점수 = 모순 × 2 + 설명 안 됨 (낮을수록 잘 맞음)`),
+      table(["", "후보", "패턴", "모순", "설명 안 됨", "비고"], ev.candidates.map(c => [c.picked ? el("span", { class: "state ok", textContent: "선택" }) : "",
+        c.mode, c.pattern, c.contradictions, c.unexplained, c.same_as ? `${c.same_as} 와 같은 구간` : ""]), [3, 4]));
+    if (ev.tied.length) nodes.push(el("div", { class: "note", textContent: `증거로 가르지 못한 후보: ${ev.tied.join(", ")} → 후보들의 암호화 구간을 합쳐서 씀` }));
+  } else nodes.push(el("p", { class: "hint", textContent: ev.confidence === "확정" ? "푸터에서 설정을 직접 읽어 후보 비교가 필요 없었습니다." : "비교한 후보가 없습니다." }));
+  if (rules) {
+    nodes.push(heading("규칙의 출처와 가정", `${rules.module}${rules.from_simulator ? " · 판별이 미상이라 시뮬레이터가 쓴 계열의 것" : ""}`));
+    nodes.push(el("ul", { class: "sources" }, ...rules.sources.map(source => {
+      const at = source.search(/https?:\/\//);
+      return at === -1 ? el("li", { textContent: source })
+        : el("li", null, source.slice(0, at), el("a", { href: source.slice(at), target: "_blank", rel: "noopener noreferrer", textContent: source.slice(at) }));
+    })));
+    nodes.push(el("div", { class: "k2", textContent: `확인하지 못해 가정한 것 ${rules.assumed.length}개` }),
+      rules.assumed.length ? el("div", { class: "tags" }, ...rules.assumed.map(a => el("code", { textContent: a })))
+        : el("p", { class: "hint", textContent: "가정으로 표시된 항목이 없습니다." }),
+      el("p", { class: "hint", textContent: `가정의 뜻은 ${rules.module} 의 ASSUMED 아래 주석에 적혀 있습니다. 푸터 ${num(rules.footer_size)} B · 길이 맞춤 ${rules.pad_to} B.` }));
+  }
+  return nodes;
+}
+
+// 6. 재조립 결과 받기
+function rebuildBlock(rb, base) {
+  if (!rb) return [el("div", { class: "empty small", textContent: "재조립 결과가 없습니다." })];
+  if (rb.error) return [heading("재조립"), el("pre", { class: "err", textContent: "재조립 실패 (기본 추출 결과는 그대로입니다)\n" + rb.error })];
+  const names = { strict: ["Strict", "CRC 로 확인된 것과, 앞부분만 건진 본문의 완전히 닫힌 문단까지만 넣습니다."],
+                  extended: ["Extended", "Strict 에 더해, 손상 구간 뒤에서 읽은 글자를 문서 끝 '[복구 도구]' 부록에 싣습니다."] };
+  const cards = Object.entries(rb.modes).map(([mode, m]) => el("div", { class: "cell rb" },
+    el("div", { class: "k", textContent: names[mode][0] }), el("div", { class: "v", textContent: m.body }),
+    el("div", { class: "s", textContent: names[mode][1] }),
+    el("ul", null,
+      el("li", { textContent: `이미지 ${m.images}개` }),
+      el("li", { textContent: `엔트리: 피해 문서에서 ${m.counts.recovered} · 잘라 닫음 ${m.counts.repaired} · 빈 틀에서 ${m.counts.template} · 도구가 만듦 ${m.counts.generated}` }),
+      mode === "extended" ? el("li", { textContent: `부록: 확정된 글자 요소 ${m.appendix_resync}개 · 위치 미확정 조각 ${m.appendix_fragments}개` }) : null,
+      m.lost_sections.length ? el("li", { textContent: `넣지 못한 본문: ${m.lost_sections.join(", ")}` }) : null,
+      m.skipped.length ? el("li", { textContent: `제외한 엔트리 ${m.skipped.length}개`, title: m.skipped.map(x => `${x.name}: ${x.reason}`).join("\n") }) : null,
+      m.xml_errors.length ? el("li", { class: "warn", textContent: `XML 오류 ${m.xml_errors.length}개` }) : null),
+    el("a", { class: "pill go dl", href: `${base}/rebuild/${mode}`, textContent: `${m.file} 받기 (${bytes(m.size)})` })));
+  const grades = Object.entries(rb.grades).map(([grade, count]) => `${grade} ${count}`).join(" · ") || "건진 엔트리 없음";
+  return [heading("재조립 결과 받기", "건진 내용을 새 HWPX 로 다시 묶은 것 (app.py --rebuild 와 같음)"),
+    el("div", { class: "note", textContent: "한글(한컴오피스)에서 열리는지는 확인하지 않았습니다. '빈 틀에서' 온 엔트리는 피해 문서의 내용이 아닙니다." }),
+    el("div", { class: "info two" }, ...cards),
+    el("p", { class: "hint", textContent: `복합 복구 등급: ${grades} · 실패 ${rb.failures}건 · 손상 구간 출처: ${rb.ranges_source} (${num(rb.damage_bytes)} B)` }),
+    el("p", null, el("a", { href: `${base}/rebuild/text`, textContent: "등급이 붙은 본문 (.txt)" }), "  ·  ", el("a", { href: `${base}/rebuild/report`, textContent: "재조립 보고서 (.json)" }))];
+}
+
+function renderDetail(index, file) {
+  const failed = file.status === "failed";
+  const nodes = [el("div", { class: "title" },
+    el("div", { class: "num", textContent: String(index + 1).padStart(2, "0") }),
+    el("h3", { textContent: file.name }),
+    el("span", { class: "badge " + (failed ? "failed" : "done"), textContent: LABEL[file.status] }))];
+  if (failed) {
+    nodes.push(el("div", { class: "s", textContent: "복구 실패 · 오류 메시지", style: "color:var(--dim);margin-bottom:10px" }), el("pre", { class: "err", textContent: file.error || "(메시지 없음)" }));
+    $("detail").replaceChildren(...nodes);
+    return;
+  }
+  const base = `/api/jobs/${state.jobId}/files/${index}`;
+  if (file.info) nodes.push(...infoBlock(file.info));
+  const text = (content, wrap, missing) => () => [el("pre", { tabIndex: 0, class: wrap ? "wrap" : "", textContent: content || missing })];
+  const tabs = [
+    ["overview", "개요", () => [...hashBlocks(file.info), ...mapBlock(file.map), ...recoveryBlock(file.recovery, base), ...(file.metrics ? metricsBlock(file.metrics) : [])]],
+    ["entries", "엔트리", () => entriesBlock(file)],
+    ["evidence", "판별 근거", () => evidenceBlock(file)],
+    ["rebuild", "재조립", () => rebuildBlock(file.rebuild, base)],
+    ["report", "REPORT", text(file.report, false, "")],
+    ["preview", "PREVIEW", text(file.preview, true, "미리보기 텍스트를 얻지 못했습니다.")],
+    ["text", "TEXT", text(file.text, true, "본문 텍스트를 얻지 못했습니다.")]];
+  if (!tabs.some(([key]) => key === state.tab)) state.tab = "overview";
+  const body = el("div", { class: "pane", role: "tabpanel" });
+  const bar = el("div", { class: "tabs", role: "tablist" });
+  const show = () => {
+    body.replaceChildren(...tabs.find(([key]) => key === state.tab)[2]());
+    for (const button of bar.children) button.setAttribute("aria-selected", String(button.dataset.key === state.tab));
+  };
+  for (const [key, label] of tabs) {
+    const button = el("button", { role: "tab", textContent: label, onclick: () => { state.tab = key; show(); } });
+    button.dataset.key = key;
+    bar.append(button);
+  }
+  nodes.push(bar, body);
+  $("detail").replaceChildren(...nodes);
+  show();
+}
+
+// ---------------------------------------------------------------- 시뮬레이터
+async function simulate() {
+  $("go").disabled = true;
+  $("sim-status").textContent = "손상시키는 중…";
+  try {
+    const response = await fetch("/api/simulate?run=" + encodeURIComponent($("run").value), { method: "POST", body: form() });
+    if (!response.ok) throw new Error(await failText(response));
+    const sim = await response.json();
+    const ok = sim.files.filter(f => f.status === "done").length;
+    $("sim-status").replaceChildren(`피해 문서 ${ok}개를 만들었습니다 (실패 ${sim.files.length - ok}개). `,
+      ok ? el("a", { href: `/api/simulate/${sim.sim_id}/all`, textContent: "전부 ZIP 으로 받기" }) : "");
+    const head = ["파일", "계열", "원본 → 피해 문서", "암호화", "간헐", "자가 검증", "피해 문서 해시 (MD5 / SHA1 / SHA256)", ""];
+    const rows = sim.files.map((f, i) => f.status !== "done"
+      ? el("tr", null, el("td", { textContent: f.name }), el("td", { colSpan: 7, textContent: f.error, style: "color:var(--red)" }))
+      : el("tr", null,
+          el("td", { textContent: f.name }), el("td", { textContent: `${f.family} (${f.run})` }),
+          el("td", { class: "num", textContent: `${f.original_size.toLocaleString()} → ${f.victim_size.toLocaleString()} B` }),
+          el("td", { class: "num", textContent: `${f.encrypted_percent}% · ${f.cipher}` }),
+          el("td", { textContent: f.intermittent, style: `font-weight:700;color:var(--${f.intermittent === "O" ? "lime" : "red"})` }),
+          el("td", { textContent: f.self_check ? "통과" : "실패" }),
+          el("td", null, el("code", { textContent: f.hashes.md5 }), el("br"), el("code", { textContent: f.hashes.sha1 }), el("br"), el("code", { textContent: f.hashes.sha256 })),
+          el("td", null, el("a", { href: `/api/simulate/${sim.sim_id}/${i}`, textContent: "받기" }))));
+    $("sim-table").replaceChildren(el("table", null, el("thead", null, el("tr", null, ...head.map(h => el("th", { textContent: h })))), el("tbody", null, ...rows)));
+  } catch (error) { $("sim-status").textContent = "실패했습니다: " + error.message; }
+  $("go").disabled = !state.picked.length;
+}
+
+loadRuns();
+renderList();
+</script>
+</body>
+</html>
