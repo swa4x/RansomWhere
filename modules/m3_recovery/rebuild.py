@@ -221,6 +221,25 @@ def rebuild(result, template=None, mode="strict"):
     if "mimetype" not in chosen:
         chosen["mimetype"], source["mimetype"] = MIMETYPE, "generated"
 
+    # 구역 수와 구역 목록을 실제 section 에 맞춘다 (틀은 구역이 1개라, 그대로 두면 한글이 첫 구역만 보여 준다)
+    section_names = sorted(n for n in chosen if SECTION.match(n))
+    if "Contents/header.xml" in chosen:
+        chosen["Contents/header.xml"] = re.sub(rb'secCnt="\d+"', b'secCnt="%d"' % len(section_names),
+                                               chosen["Contents/header.xml"], count=1)
+    rdf_name = "META-INF/container.rdf"
+    if rdf_name in chosen:
+        rdf, pkg = chosen[rdf_name], b"http://www.hancom.co.kr/hwpml/2016/meta/pkg#"
+        document_mark = b'<rdf:Description rdf:about=""><rdf:type '
+        for name in section_names:
+            if b'rdf:about="' + name.encode() + b'"' in rdf:
+                continue
+            block = (b'<rdf:Description rdf:about=""><ns0:hasPart xmlns:ns0="' + pkg + b'" rdf:resource="'
+                     + name.encode() + b'"/></rdf:Description><rdf:Description rdf:about="' + name.encode()
+                     + b'"><rdf:type rdf:resource="' + pkg + b'SectionFile"/></rdf:Description>')
+            mark = document_mark if document_mark in rdf else b"</rdf:RDF>"
+            rdf = rdf.replace(mark, block + mark, 1)
+        chosen[rdf_name] = rdf
+
     # 내부 참조 정리와 검사
     refs_fixed = 0
     header = chosen.get("Contents/header.xml")
