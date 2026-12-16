@@ -12,6 +12,12 @@
     --sans: "Pretendard", "Noto Sans KR", "Malgun Gothic", system-ui, sans-serif;
   }
   * { box-sizing: border-box; }
+  /* 스크롤 막대: 회색 바탕에 검은 막대 (화면 안의 모든 스크롤에 같게) */
+  * { scrollbar-width: thin; scrollbar-color: #000 #5a5a5a; }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-track { background: #5a5a5a; border-radius: 5px; }
+  ::-webkit-scrollbar-thumb { background: #000; border-radius: 5px; }
+  ::-webkit-scrollbar-corner { background: #5a5a5a; }
   html, body { height: 100%; }
   body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 var(--sans); display: flex; flex-direction: column; }
   button, select, input { font: inherit; color: inherit; }
@@ -28,8 +34,27 @@
   .pill { border: 1px solid var(--line); background: var(--panel2); border-radius: 999px; padding: 9px 18px; font-weight: 700; }
   .pill.go { background: var(--lime); color: #111; border-color: var(--lime); }
   .pill:disabled { opacity: .4; cursor: default; }
-  select.pill { font-weight: 500; padding-right: 10px; }
-  #picked { color: var(--dim); font-size: 13px; }
+  .runbox { display: flex; flex-direction: column; gap: 2px; border: 1px solid var(--line); background: var(--panel2); border-radius: 14px; padding: 5px 12px 6px 16px; }
+  .runbox span { font-size: 11px; color: var(--dim); }
+  .runbox select { background: none; border: 0; padding: 0; font-weight: 700; min-width: 210px; }
+  .runbox select option { background: #111; }
+
+  /* 선택한 파일 */
+  #tray { display: flex; align-items: flex-start; gap: 16px; padding: 12px 24px; border-bottom: 1px solid var(--line); background: #101010; }
+  .tray-head { display: flex; flex-direction: column; flex: none; padding-top: 4px; min-width: 84px; }
+  .tray-head b { font-size: 13px; } .tray-head span { font-size: 12px; color: var(--dim); }
+  #tray-list { list-style: none; margin: 0; padding: 0 0 6px; display: flex; gap: 8px; flex: 1; min-width: 0; overflow-x: auto; }   /* 한 줄, 넘치면 옆으로 스크롤 */
+  #tray-list li { display: flex; align-items: center; gap: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 7px 8px 7px 12px; max-width: 420px; flex: none; }
+  #tray-list li.skip { opacity: .55; }
+  #tray-list .tray-empty { background: none; border: 1px dashed var(--line); color: var(--dim); font-size: 13px; padding: 9px 16px; max-width: none; }
+  .fname { display: grid; min-width: 0; }
+  .fname b { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .fname span { font-size: 11px; color: var(--dim); white-space: nowrap; }
+  .kind { font-size: 11px; font-weight: 700; border: 1px solid; border-radius: 999px; padding: 1px 9px; white-space: nowrap; }
+  .kind.orig { color: #6cb6ff; } .kind.victim { color: var(--lime); } .kind.skip { color: var(--dim); } .kind.wait { color: var(--dim); border-style: dashed; }
+  .remove { background: none; border: 0; border-radius: 50%; width: 24px; height: 24px; color: var(--dim); font-size: 16px; line-height: 1; flex: none; }
+  .remove:hover { background: #2a2a2a; color: var(--text); }
+  #tray-clear { flex: none; margin-top: 6px; }
 
   .layout { flex: 1; display: grid; grid-template-columns: 400px 1fr; min-height: 0; }
   aside { border-right: 1px solid var(--line); padding: 22px 0 0; display: flex; flex-direction: column; min-height: 0; }
@@ -163,12 +188,20 @@
     <button id="mode-sim" aria-pressed="false">시뮬레이터</button>
   </div>
   <div class="spacer"></div>
-  <span id="picked">선택한 파일 없음</span>
-  <select id="run" class="pill" aria-label="원본을 손상시킬 때 쓸 계열" title="원본(정상 HWPX)을 올렸을 때 손상에 쓸 계열"></select>
+  <label class="runbox" title="피해 문서는 계열을 자동으로 판별합니다. 이 선택은 정상 원본을 손상시킬 때만 쓰입니다.">
+    <span id="run-label">원본을 올렸을 때 손상에 쓸 계열</span>
+    <select id="run"></select>
+  </label>
   <button id="pick" class="pill">파일 선택</button>
   <button id="go" class="pill go" disabled>복구</button>
   <input id="file" type="file" multiple hidden>
 </header>
+
+<section id="tray" aria-label="선택한 파일">
+  <div class="tray-head"><b>선택한 파일</b><span id="tray-count">0개</span></div>
+  <ul id="tray-list"></ul>
+  <button id="tray-clear" class="copy" hidden>모두 지우기</button>
+</section>
 
 <div class="layout" id="view-recover">
   <aside>
@@ -235,20 +268,65 @@ function setMode(mode) {
   $("view-recover").hidden = mode !== "recover";
   $("view-sim").hidden = mode !== "sim";
   $("go").textContent = mode === "recover" ? "복구" : "손상";
+  $("run-label").textContent = mode === "recover" ? "원본을 올렸을 때 손상에 쓸 계열" : "손상에 쓸 계열";
+  renderTray();
 }
 $("mode-recover").onclick = () => setMode("recover");
 $("mode-sim").onclick = () => setMode("sim");
 $("pick").onclick = () => $("file").click();
 $("file").onchange = () => {
-  state.picked = [...$("file").files];
-  $("picked").textContent = state.picked.length ? `${state.picked.length}개 선택됨` : "선택한 파일 없음";
-  $("go").disabled = !state.picked.length;
+  const key = file => `${file.name}|${file.size}|${file.lastModified}`;
+  const have = new Set(state.picked.map(key));
+  for (const file of $("file").files) if (!have.has(key(file))) { state.picked.push(file); sniff(file); }
+  $("file").value = "";                                // 같은 파일을 다시 골라도 change 가 나도록
+  renderTray();
 };
+$("tray-clear").onclick = () => { state.picked = []; renderTray(); };
+
+// ---------------------------------------------------------------- 선택한 파일
+const isHwpxName = name => name.toLowerCase().endsWith(".hwpx") || name.toLowerCase().includes(".hwpx.");   // 서버의 is_hwpx_name 과 같다
+const usable = () => state.picked.filter(file => isHwpxName(file.name));
+// 올리기 전에 미리 본다: 맨 앞 ZIP 표시와 맨 끝 목차 끝 표시가 제자리에 있으면 정상 원본 (서버의 is_clean_zip 과 같은 기준).
+// 화면 안내용이고, 실제 판단은 올린 뒤 서버가 한다.
+async function sniff(file) {
+  if (!isHwpxName(file.name)) { file.kind = "skip"; return; }
+  try {
+    const head = new Uint8Array(await file.slice(0, 4).arrayBuffer());
+    const start = Math.max(0, file.size - 65557), tail = new Uint8Array(await file.slice(start).arrayBuffer());
+    let clean = false;
+    if (head[0] === 0x50 && head[1] === 0x4b && head[2] === 3 && head[3] === 4)
+      for (let i = tail.length - 22; i >= 0 && !clean; i--)
+        clean = tail[i] === 0x50 && tail[i + 1] === 0x4b && tail[i + 2] === 5 && tail[i + 3] === 6 && i + 22 + (tail[i + 20] | tail[i + 21] << 8) === tail.length;
+    file.kind = clean ? "orig" : "victim";
+  } catch { file.kind = "unknown"; }
+  renderTray();
+}
+function renderTray() {
+  const sim = state.mode === "sim", ready = usable();
+  const KIND = {
+    orig: ["orig", "원본", sim ? "고른 계열로 손상시킵니다" : "고른 계열로 손상시킨 뒤 복구합니다"],
+    victim: ["victim", "피해 문서", sim ? "이미 암호화된 파일은 손상시킬 수 없습니다" : "계열을 자동으로 판별해 복구합니다"],
+    skip: ["skip", "HWPX 아님", "올리지 않고 건너뜁니다"], unknown: ["wait", "확인 못 함", "올린 뒤 서버가 판단합니다"] };
+  $("tray-count").textContent = state.picked.length ? `${state.picked.length}개 · ${bytes(state.picked.reduce((sum, f) => sum + f.size, 0))}` : "없음";
+  $("tray-clear").hidden = !state.picked.length;
+  $("go").disabled = !ready.length;
+  if (!state.picked.length) {
+    $("tray-list").replaceChildren(el("li", { class: "tray-empty", textContent: "[파일 선택]을 눌러 HWPX 파일을 고르세요. 여러 개를 한 번에 고를 수 있습니다." }));
+    return;
+  }
+  $("tray-list").replaceChildren(...state.picked.map(file => {
+    const [cls, label, tip] = KIND[file.kind] || ["wait", "확인 중", ""];
+    return el("li", { class: file.kind === "skip" ? "skip" : "", title: `${file.name}\n${tip}` },
+      el("span", { class: "fname" }, el("b", { textContent: file.name }), el("span", { textContent: `${bytes(file.size)}${tip ? " · " + tip : ""}` })),
+      el("span", { class: "kind " + cls, textContent: label }),
+      el("button", { class: "remove", textContent: "×", "aria-label": `${file.name} 빼기`, onclick: () => { state.picked = state.picked.filter(f => f !== file); renderTray(); } }));
+  }));
+}
 $("go").onclick = () => (state.mode === "recover" ? startJob() : simulate());
 
 function form() {
   const body = new FormData();
-  for (const file of state.picked) body.append("files", file, file.name);
+  for (const file of usable()) body.append("files", file, file.name);
   return body;
 }
 async function failText(response) {
@@ -269,7 +347,7 @@ async function startJob() {
     state.timer = setInterval(poll, 700);
     poll();
   } catch (error) { $("status").textContent = "시작하지 못했습니다: " + error.message; }
-  $("go").disabled = !state.picked.length;
+  renderTray();
 }
 async function poll() {
   const response = await fetch(`/api/jobs/${state.jobId}`);
@@ -598,11 +676,12 @@ async function simulate() {
           el("td", null, el("a", { href: `/api/simulate/${sim.sim_id}/${i}`, textContent: "받기" }))));
     $("sim-table").replaceChildren(el("table", null, el("thead", null, el("tr", null, ...head.map(h => el("th", { textContent: h })))), el("tbody", null, ...rows)));
   } catch (error) { $("sim-status").textContent = "실패했습니다: " + error.message; }
-  $("go").disabled = !state.picked.length;
+  renderTray();
 }
 
 loadRuns();
 renderList();
+renderTray();
 </script>
 </body>
 </html>
