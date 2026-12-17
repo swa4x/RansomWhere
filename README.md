@@ -67,8 +67,10 @@ HWPX-Recovery/
 ├── output/                     복구 결과가 나오는 곳
 ├── dataset/                    originals(원본), sim_<실행 이름>(피해 문서 + labels): sim_medusa_v4, sim_royal, sim_rhysida, sim_blackcat, sim_agenda_*
 ├── results/                    측정 결과 (csv). 복합 복구 결과는 results/evaluation/engine/
+├── servers/
+│       └── app.py
 └── docs/                       structure_analysis.md, dataset_report.md, pattern_spec.md,
-                                COMBINED_RECOVERY.md(복합 복구 구조), FINAL_REPORT.md(복합 복구 결과와 한계)
+                                COMBINED_RECOVERY.md(복합 복구 구조), FINAL_REPORT.md(복합 복구 결과와 한계), index.html
 ```
 
 `common` 은 m2 ~ m4 가 함께 쓴다. `m1_simulator` 는 일부러 `common` 을 쓰지 않는다.
